@@ -1,7 +1,9 @@
 // P1: can a cheap Android phone draw, drag and snap 500 pieces smoothly?
 // Throwaway page around the real engine in packages/engine.
 
-import { generatePuzzle, BoardState, buildSprites, spriteSize, Renderer, InputController, mulberry32 } from '../../../packages/engine/src/index.js';
+import { generatePuzzle, BoardState, buildSprites, spriteSize, chooseSpriteScale, allowedTiers, Renderer, InputController, mulberry32 } from '../../../packages/engine/src/index.js';
+
+const TIERS = [50, 100, 150, 200, 300, 500];
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('board');
@@ -73,14 +75,26 @@ async function build() {
   const tImage = performance.now() - t0;
   if (myId !== buildId) return source.close();
 
+  // Small photos can't make sharp small pieces: only offer the counts they support.
+  const allowed = allowedTiers(source.width, source.height, TIERS);
+  for (const opt of $('count').options) opt.disabled = !allowed.includes(Number(opt.value));
+  if (!allowed.includes(target)) {
+    const best = allowed[allowed.length - 1] ?? TIERS[0];
+    $('count').value = String(best);
+    toast(`This photo is ${source.width}×${source.height}: up to ${best} pieces`);
+    source.close();
+    return build();
+  }
+
   const seed = (Math.random() * 2 ** 31) | 0;
   const puzzle = generatePuzzle({ seed, imageW: source.width, imageH: source.height, target });
   const tGen = performance.now() - t0 - tImage;
 
   info.build = `building ${puzzle.count} pieces…`;
   renderStats();
+  const spriteScale = chooseSpriteScale(puzzle, { budgetMB: lowMemory ? 32 : 48 });
   const spriteSet = await buildSprites(puzzle, source, {
-    scale: 1,
+    scale: spriteScale,
     onProgress: (n, total) => {
       info.build = `cutting pieces ${n}/${total}`;
       renderStats();
@@ -99,7 +113,7 @@ async function build() {
   const spx = spriteSize(puzzle, spriteSet.smallScale);
   const spriteMB = (puzzle.count * (px * px + spx * spx) * 4) / 1048576;
   info.build = `${puzzle.count} pieces (${puzzle.cols}×${puzzle.rows}), cell ${puzzle.cell}px, image ${srcW}×${srcH}`;
-  info.sprites = `image ${tImage.toFixed(0)}ms · layout ${tGen.toFixed(1)}ms · sprites ${ms.toFixed(0)}ms (${mode}) · ~${spriteMB.toFixed(1)} MB`;
+  info.sprites = `image ${tImage.toFixed(0)}ms · layout ${tGen.toFixed(1)}ms · sprites ${ms.toFixed(0)}ms ×${spriteScale.toFixed(2)} (${mode}) · ~${spriteMB.toFixed(1)} MB`;
 
   const state = new BoardState(puzzle);
   state.scatter(mulberry32(seed), { rotation });
@@ -114,7 +128,7 @@ async function build() {
     },
   });
   current = { renderer, input, state, puzzle };
-  renderer.fitAll();
+  renderer.startView();
   renderStats();
 }
 
@@ -247,7 +261,13 @@ $('photo').addEventListener('change', (e) => {
   photoFile = e.target.files[0] || null;
   build();
 });
-$('fit').addEventListener('click', () => current?.renderer.fitAll());
+// Fit toggles between "see everything" and the comfortable grab size.
+$('fit').addEventListener('click', () => {
+  const r = current?.renderer;
+  if (!r) return;
+  if (Math.abs(r.view.scale - r.fitScale()) / r.fitScale() < 0.02) r.startView();
+  else r.fitAll();
+});
 $('bench').addEventListener('click', benchmark);
 $('toggle-stats').addEventListener('click', () => statsEl.classList.toggle('hidden'));
 

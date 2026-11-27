@@ -85,3 +85,11 @@ export function isEdgePiece(puzzle, index) {
   const { r, c } = pieceRowCol(puzzle, index);
   return r === 0 || c === 0 || r === puzzle.rows - 1 || c === puzzle.cols - 1;
 }
+
+/** Smallest piece, in source-image pixels, that still looks sharp enough. */
+export const MIN_CELL_PX = 48;
+
+/** Piece-count tiers this image has enough resolution for. */
+export function allowedTiers(imageW, imageH, tiers, minCell = MIN_CELL_PX) {
+  return tiers.filter((t) => planGrid(imageW, imageH, t).cell >= minCell);
+}

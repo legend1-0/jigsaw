@@ -122,3 +122,18 @@ Emulated Pixel 5 in headless Chromium. CPU throttling stands in for a cheap phon
 - **Still to verify:**
   - A refund that succeeds, once the sandbox balance settles. The settlement time is unknown, so check the dashboard or `GET /v1/balances` later.
   - Webhooks delivered to a real endpoint. That needs a public URL or `bachs listen`, and will be done with the deployed backend in M4.
+
+## P1 on a real phone (user, 2026-11-27)
+
+The user's own Android phone: 4 GB RAM, 8 cores, DPR 2. A photo of 1004×576.
+
+- 54 pieces: sprites in 315 ms (worker), live 51 fps, draw 1.0 ms.
+- 493 pieces: sprites in 1250 ms (worker), live 51 fps, p95 33.6 ms, draw 1.1 ms, about 6 MB of sprites.
+- **Performance is fine. Canvas 2D holds (ADR-001), and PixiJS isn't needed.** The benchmark button wasn't run. Still worth testing a 2 GB phone.
+- **The real problem was UX: the pieces were far too small** (about 14 px even at 54 pieces, about 6 px at 493). Fixes:
+  - **Compact layout:** loose pieces sit in rings close around the board instead of a random spread over 2.2× the board.
+  - **Opening view:** pieces are about 56 CSS px (fingertip size), opening on the board's top-left corner. "Fit" toggles between seeing everything and grab size. Zoom limits are 0.85× fit to 180 px per piece.
+  - **Forgiving taps:** a touch within 18 px of a piece grabs the nearest one.
+  - **Sharper sprites:** they're rendered up to 4× (about 200 device px per cell), within a 48 MB budget (32 MB on 2 GB phones).
+  - **Resolution limit:** a piece must cover at least 48 source px. A 1004×576 photo offers at most 200 pieces. This will also be enforced on the create screen.
+- **Next UX step (proposed, M1):** a piece tray. Loose pieces sit in a scrollable strip at the bottom, always at grab size, while the board zooms on its own.

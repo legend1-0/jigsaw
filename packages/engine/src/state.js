@@ -56,33 +56,42 @@ export class BoardState {
     return rotateVec(wx - group.x, wy - group.y, 4 - group.rot);
   }
 
-  /** Scatter single pieces around the board, optionally with random rotation. */
+  /**
+   * Lay single pieces out in rings tightly around the board (board area kept
+   * clear), in random order with a little jitter. Compact on purpose: a wide
+   * random spread makes every piece tiny on a phone screen.
+   */
   scatter(rng, { rotation }) {
     const { crop, cell } = this.puzzle;
-    const margin = cell * 1.5;
-    const W = crop.w * 2.2;
-    const H = crop.h * 2.2;
-    const left = crop.w / 2 - W / 2;
-    const top = crop.h / 2 - H / 2;
+    const spacing = cell * 1.45; // centre to centre, leaves room for tabs
+    const slots = [];
+    for (let ring = 0; slots.length < this.order.length; ring++) {
+      const inset = cell * 0.9 + ring * spacing; // distance from board edge to ring
+      const x0 = -inset, y0 = -inset;
+      const x1 = crop.w + inset, y1 = crop.h + inset;
+      const nx = Math.max(1, Math.round((x1 - x0) / spacing));
+      const ny = Math.max(1, Math.round((y1 - y0) / spacing));
+      const sx = (x1 - x0) / nx, sy = (y1 - y0) / ny;
+      for (let i = 0; i < nx; i++) slots.push([x0 + i * sx, y0], [x1 - i * sx, y1]);
+      for (let j = 0; j < ny; j++) slots.push([x1, y0 + j * sy], [x0, y1 - j * sy]);
+    }
+    // Use the inner rings fully; shuffle which piece goes where.
+    const used = slots.slice(0, this.order.length);
     const shuffled = [...this.order];
     for (let i = shuffled.length - 1; i > 0; i--) {
       const j = Math.floor(rng() * (i + 1));
       [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
     }
-    for (const id of shuffled) {
+    shuffled.forEach((id, k) => {
       const g = this.groups.get(id);
       g.rot = rotation ? Math.floor(rng() * 4) : 0;
-      // Keep the solved board area clear so people have room to build.
-      let px, py;
-      do {
-        px = range(rng, left, left + W);
-        py = range(rng, top, top + H);
-      } while (px > -margin && px < crop.w + margin && py > -margin && py < crop.h + margin);
+      const px = used[k][0] + range(rng, -0.12, 0.12) * cell;
+      const py = used[k][1] + range(rng, -0.12, 0.12) * cell;
       const [sx, sy] = this.solvedCenter(g.pieces[0]);
       const [rx, ry] = rotateVec(sx, sy, g.rot);
       g.x = px - rx;
       g.y = py - ry;
-    }
+    });
     this.order = shuffled;
   }
 

@@ -36,6 +36,17 @@ export function paintPiece(ctx, source, puzzle, index, scale) {
   ctx.stroke(path);
 }
 
+/**
+ * Sprite resolution: sharp at close zoom (about targetPx device pixels per
+ * cell), but the full set stays within a memory budget.
+ */
+export function chooseSpriteScale(puzzle, { targetPx = 200, budgetMB = 48, maxScale = 4 } = {}) {
+  const size = puzzle.cell + puzzle.pad * 2;
+  const want = Math.min(maxScale, Math.max(1, targetPx / puzzle.cell));
+  const budgetPx = Math.sqrt((budgetMB * 1048576) / (puzzle.count * 4 * 1.13)); // 1.13: small copies
+  return Math.max(Math.min(1, budgetPx / size), Math.min(want, budgetPx / size));
+}
+
 export function spriteSize(puzzle, scale) {
   return Math.ceil((puzzle.cell + puzzle.pad * 2) * scale);
 }

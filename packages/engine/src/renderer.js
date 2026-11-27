@@ -61,8 +61,13 @@ export class Renderer {
     this.requestRender();
   }
 
-  /** Fit the whole play area (board plus scattered pieces) on screen. */
-  fitAll() {
+  /** Scale at which the whole play area (board plus loose pieces) fits on screen. */
+  fitScale() {
+    const b = this.contentBounds();
+    return Math.min(this.width / (b.maxX - b.minX), this.height / (b.maxY - b.minY)) * 0.95;
+  }
+
+  contentBounds() {
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     const half = (this.puzzle.cell + this.puzzle.pad * 2) / 2;
     for (let i = 0; i < this.puzzle.count; i++) {
@@ -72,10 +77,36 @@ export class Renderer {
       maxX = Math.max(maxX, x + half);
       maxY = Math.max(maxY, y + half);
     }
-    const scale = Math.min(this.width / (maxX - minX), this.height / (maxY - minY)) * 0.95;
+    return { minX, minY, maxX, maxY };
+  }
+
+  /** Fit the whole play area on screen. */
+  fitAll() {
+    const { minX, minY, maxX, maxY } = this.contentBounds();
+    const scale = this.fitScale();
     this.view.scale = scale;
     this.view.ox = this.width / 2 - ((minX + maxX) / 2) * scale;
     this.view.oy = this.height / 2 - ((minY + maxY) / 2) * scale;
+    this.requestRender();
+  }
+
+  /**
+   * Opening view: pieces big enough to grab (about `piecePx` CSS px per cell),
+   * centred on the board. If everything already fits at that size or bigger,
+   * show it all. Also sets the zoom limits.
+   */
+  startView({ piecePx = 56, maxPiecePx = 180 } = {}) {
+    const cell = this.puzzle.cell;
+    const fit = this.fitScale();
+    const grab = piecePx / cell;
+    this.minScale = Math.min(fit, grab) * 0.85;
+    this.maxScale = Math.max(maxPiecePx / cell, fit);
+    if (fit >= grab) return this.fitAll();
+    this.view.scale = grab;
+    // The board is wider than the screen at this size, so open on its
+    // top-left corner: the corner piece's home plus loose pieces on two sides.
+    this.view.ox = this.width * 0.4;
+    this.view.oy = this.height * 0.4;
     this.requestRender();
   }
 
@@ -85,7 +116,7 @@ export class Renderer {
 
   zoomAt(sx, sy, factor) {
     const v = this.view;
-    const next = Math.min(8, Math.max(0.05, v.scale * factor));
+    const next = Math.min(this.maxScale ?? 8, Math.max(this.minScale ?? 0.05, v.scale * factor));
     const k = next / v.scale;
     v.ox = sx - (sx - v.ox) * k;
     v.oy = sy - (sy - v.oy) * k;
@@ -162,8 +193,8 @@ export class Renderer {
     this.drawnPieces = drawn;
   }
 
-  /** Topmost group under a screen point, or -1. */
-  hitTest(sx, sy) {
+  /** Topmost group under a screen point (or nearest within slopPx), or -1. */
+  hitTest(sx, sy, slopPx = 18) {
     const [wx, wy] = this.screenToWorld(sx, sy);
     const { state, puzzle, hitCtx } = this;
     const half = (puzzle.cell + puzzle.pad * 2) / 2;
@@ -177,6 +208,22 @@ export class Renderer {
         if (hitCtx.isPointInPath(this.paths[p], lx - cx + half, ly - cy + half)) return g.id;
       }
     }
-    return -1;
+    // Nothing under the finger exactly: take the nearest piece within reach,
+    // so small pieces are still easy to grab.
+    const reach = puzzle.cell * 0.5 + slopPx / this.view.scale;
+    let best = -1;
+    let bestD = reach * reach;
+    for (let k = state.order.length - 1; k >= 0; k--) {
+      const g = state.groups.get(state.order[k]);
+      for (const p of g.pieces) {
+        const [x, y] = state.pieceWorldCenter(p);
+        const d = (x - wx) ** 2 + (y - wy) ** 2;
+        if (d < bestD) {
+          bestD = d;
+          best = g.id;
+        }
+      }
+    }
+    return best;
   }
 }
