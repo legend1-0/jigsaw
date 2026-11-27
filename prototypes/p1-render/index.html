@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#1d2330" />
+    <title>Jigsaw P1 render test</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <canvas id="board"></canvas>
+    <div id="bar">
+      <select id="count" aria-label="Pieces">
+        <option>50</option><option>100</option><option>150</option><option>200</option><option>300</option>
+        <option selected>500</option>
+      </select>
+      <label><input type="checkbox" id="rotation" checked /> Rotate</label>
+      <label class="file">Photo<input type="file" id="photo" accept="image/*" /></label>
+      <button id="fit">Fit</button>
+      <button id="bench">Benchmark</button>
+      <button id="toggle-stats">Stats</button>
+    </div>
+    <pre id="stats"></pre>
+    <div id="toast" hidden></div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
