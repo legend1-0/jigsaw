@@ -1,0 +1,321 @@
+// P4: play the same puzzle together on several phones (M3 start).
+// The server decides grabs, drops and snaps; this page predicts only its own
+// drag and rotation, and applies the server's events (ADR-003).
+
+import { io } from 'socket.io-client';
+import {
+  generatePuzzle,
+  BoardState,
+  buildSprites,
+  chooseSpriteScale,
+  Renderer,
+  InputController,
+  mulberry32,
+  applyEvent,
+  checkSeq,
+} from '../../../packages/engine/src/index.js';
+
+const $ = (id) => document.getElementById(id);
+const SERVER = import.meta.env.VITE_SERVER_URL || ''; // same origin by default
+const MOVE_HZ = 12;
+const lowMemory = (navigator.deviceMemory || 4) <= 2;
+
+// ---------- identity (no accounts: a random id kept on this phone) ----------
+
+function playerId() {
+  try {
+    let id = localStorage.getItem('jigsaw.player');
+    if (!id) {
+      id = crypto.randomUUID();
+      localStorage.setItem('jigsaw.player', id);
+    }
+    return id;
+  } catch {
+    return (window.__pid ||= crypto.randomUUID());
+  }
+}
+function savedName() {
+  try {
+    return localStorage.getItem('jigsaw.name') || '';
+  } catch {
+    return '';
+  }
+}
+
+function toast(text, ms = 2500) {
+  const el = $('toast');
+  el.textContent = text;
+  el.hidden = false;
+  clearTimeout(toast.t);
+  toast.t = setTimeout(() => (el.hidden = true), ms);
+}
+
+// ---------- lobby ----------
+
+function showLobby() {
+  $('lobby').hidden = false;
+  $('name').value = savedName();
+  $('create').onclick = async () => {
+    const name = $('name').value.trim();
+    try {
+      localStorage.setItem('jigsaw.name', name);
+    } catch {}
+    $('create').disabled = true;
+    $('lobby-error').textContent = '';
+    try {
+      const res = await fetch(`${SERVER}/api/dev/rooms`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ target: Number($('count').value), rotation: $('rotation').checked }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error?.code || res.status);
+      location.href = `/r/${json.roomId}`;
+    } catch (err) {
+      $('lobby-error').textContent = `Could not create the room (${err.message}).`;
+      $('create').disabled = false;
+    }
+  };
+}
+
+// ---------- the picture (generated from the seed, same on every phone) ----------
+
+function proceduralImage(w, h, seed) {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d');
+  const rng = mulberry32(seed);
+  const base = rng() * 360;
+  const g = ctx.createLinearGradient(0, 0, w, h);
+  for (let i = 0; i <= 6; i++) g.addColorStop(i / 6, `hsl(${(base + i * 50) % 360}, 65%, ${55 + (i % 2) * 12}%)`);
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, w, h);
+  for (let i = 0; i < 160; i++) {
+    ctx.beginPath();
+    ctx.fillStyle = `hsla(${rng() * 360}, 75%, ${35 + rng() * 45}%, 0.75)`;
+    ctx.arc(rng() * w, rng() * h, 20 + rng() * 140, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.fillStyle = 'rgba(255,255,255,0.9)';
+  ctx.font = `bold ${Math.round(h / 9)}px system-ui, sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.fillText('TOGETHER', w / 2, h / 2);
+  return createImageBitmap(c);
+}
+
+// ---------- room ----------
+
+async function enterRoom(roomId) {
+  $('room').hidden = false;
+  let name = savedName();
+  if (!name) {
+    name = (prompt('Your name?') || '').trim().slice(0, 24);
+    try {
+      localStorage.setItem('jigsaw.name', name);
+    } catch {}
+  }
+  const me = playerId();
+  const canvas = $('board');
+  const players = new Map();
+  const locks = new Map(); // gid → playerId
+  const local = { seq: 0 };
+  let state = null;
+  let renderer = null;
+  let input = null;
+  let building = null;
+  let drag = null; // { g, start:{x,y,rot}, timer, lastSent }
+
+  const socket = io(SERVER, { auth: { roomId, playerId: me, name }, transports: ['websocket', 'polling'] });
+
+  const setStatus = (s) => {
+    $('status').className = `dot ${s}`;
+    $('banner').hidden = s !== 'off';
+    $('banner').textContent = 'Reconnecting…';
+  };
+
+  function renderPlayers() {
+    $('players').innerHTML = '';
+    for (const p of players.values()) {
+      const chip = document.createElement('span');
+      chip.className = `chip${p.connected ? '' : ' away'}`;
+      const dot = document.createElement('i');
+      dot.style.background = p.color;
+      chip.append(dot, document.createTextNode(p.id === me ? `${p.name} (you)` : p.name));
+      $('players').append(chip);
+    }
+  }
+
+  function refreshTints() {
+    if (!renderer) return;
+    renderer.tints.clear();
+    for (const [g, by] of locks) if (by !== me) renderer.tints.set(g, players.get(by)?.color || '#888');
+    renderer.requestRender();
+  }
+
+  function updateProgress() {
+    if (!state) return;
+    const total = state.puzzle.count;
+    const placed = total - state.groups.size + 1;
+    $('progress').textContent = state.isComplete() ? 'Complete!' : `${state.groups.size} groups left · ${total} pieces`;
+    void placed;
+  }
+
+  async function build(snap) {
+    const puzzle = generatePuzzle(snap.config);
+    state = new BoardState(puzzle);
+    state.loadSnapshot(snap);
+    const source = await proceduralImage(snap.config.imageW, snap.config.imageH, snap.config.seed);
+    const spriteSet = await buildSprites(puzzle, source, { scale: chooseSpriteScale(puzzle, { budgetMB: lowMemory ? 32 : 48 }) });
+    source.close();
+    renderer = new Renderer(canvas, state, spriteSet);
+    input = new InputController(canvas, renderer, state, {
+      rotation: snap.config.rotation,
+      localSnap: false,
+      canGrab: (g) => !locks.has(g) || locks.get(g) === me,
+      onDragStart: (g) => {
+        const grp = state.groups.get(g);
+        drag = { g, start: { x: grp.x, y: grp.y, rot: grp.rot }, lastSent: null };
+        socket.emit('grab', { g });
+        drag.timer = setInterval(sendMove, 1000 / MOVE_HZ);
+      },
+      onDrop: (g) => {
+        if (!drag || drag.g !== g) return;
+        clearInterval(drag.timer);
+        const grp = state.groups.get(g);
+        if (grp) socket.emit('drop', { g, x: grp.x, y: grp.y });
+        drag = null;
+      },
+      onRotate: (g, _res, px, py) => socket.emit('rotate', { g, px, py }),
+    });
+    renderer.startView();
+    $('fit').onclick = () => {
+      if (Math.abs(renderer.view.scale - renderer.fitScale()) / renderer.fitScale() < 0.02) renderer.startView();
+      else renderer.fitAll();
+    };
+  }
+
+  function sendMove() {
+    if (!drag) return;
+    const grp = state.groups.get(drag.g);
+    if (!grp) return;
+    const x = Math.round(grp.x * 10) / 10;
+    const y = Math.round(grp.y * 10) / 10;
+    if (drag.lastSent && drag.lastSent[0] === x && drag.lastSent[1] === y) return;
+    drag.lastSent = [x, y];
+    socket.emit('move', { g: drag.g, x, y });
+  }
+
+  function abortDrag() {
+    if (!drag) return;
+    clearInterval(drag.timer);
+    const grp = state.groups.get(drag.g);
+    if (grp) state.setTransform(drag.g, drag.start.x, drag.start.y, drag.start.rot);
+    input?.cancelDrag();
+    drag = null;
+    renderer?.requestRender();
+  }
+
+  // ----- server events -----
+
+  socket.on('connect', () => setStatus('on'));
+  socket.on('disconnect', () => {
+    setStatus('off');
+    abortDrag();
+  });
+  socket.on('fatal', (e) => {
+    const msg = { ROOM_FULL: 'This room already has 4 players.', ROOM_NOT_FOUND: 'This room does not exist (or the server restarted).' }[e.code] || e.code;
+    socket.disconnect();
+    $('banner').hidden = false;
+    $('banner').textContent = msg;
+  });
+
+  socket.on('snapshot', async (snap) => {
+    players.clear();
+    for (const p of snap.players) players.set(p.id, p);
+    locks.clear();
+    for (const [g, by] of snap.locks) locks.set(g, by);
+    renderPlayers();
+    if (!state) {
+      building ||= build(snap);
+      await building;
+    } else {
+      abortDrag();
+      state.loadSnapshot(snap);
+    }
+    local.seq = snap.seq;
+    refreshTints();
+    updateProgress();
+    if (snap.completed) toast('Puzzle complete!');
+  });
+
+  const authoritative = (type) => (p) => {
+    if (!state) return;
+    const r = checkSeq(local, p.seq);
+    if (r === 'gap') return socket.emit('resync');
+    if (r === 'stale') return;
+    // If the server moved the group I'm dragging (shouldn't happen), stop my drag.
+    if (drag && (p.g === drag.g || p.into === drag.g || p.from?.includes(drag.g))) abortDrag();
+    applyEvent(state, type, p);
+    if (type === 'merged') for (const f of p.from) locks.delete(f);
+    renderer.requestRender();
+    updateProgress();
+  };
+  socket.on('placed', authoritative('placed'));
+  socket.on('rotated', authoritative('rotated'));
+  socket.on('merged', authoritative('merged'));
+  socket.on('room:completed', (p) => {
+    if (state) checkSeq(local, p.seq);
+    toast(`Puzzle complete! ${Math.round(p.durationMs / 60000)} min together`, 6000);
+  });
+
+  socket.on('moved', (p) => {
+    if (!state || (drag && drag.g === p.g)) return;
+    applyEvent(state, 'moved', p);
+    renderer.requestRender();
+  });
+  socket.on('grabbed', ({ g, by }) => {
+    locks.set(g, by);
+    if (by !== me && state) state.bringToFront(g);
+    refreshTints();
+  });
+  socket.on('released', ({ g }) => {
+    locks.delete(g);
+    refreshTints();
+  });
+  socket.on('grab:denied', ({ g }) => {
+    if (drag && drag.g === g) {
+      abortDrag();
+      toast('Someone else has that piece', 1200);
+    }
+  });
+  socket.on('resync-needed', () => socket.emit('resync'));
+  socket.on('player:joined', (p) => {
+    players.set(p.id, p);
+    renderPlayers();
+    if (p.id !== me) toast(`${p.name} joined`, 1500);
+  });
+  socket.on('player:left', ({ id }) => {
+    const p = players.get(id);
+    if (p) p.connected = false;
+    renderPlayers();
+  });
+
+  // ----- invite -----
+  $('invite').onclick = async () => {
+    const url = location.href;
+    try {
+      if (navigator.share) await navigator.share({ title: 'Solve a jigsaw with me', url });
+      else {
+        await navigator.clipboard.writeText(url);
+        toast('Link copied');
+      }
+    } catch {}
+  };
+
+  window.__p4 = { get state() { return state; }, get renderer() { return renderer; }, socket, locks, local };
+}
+
+const match = location.pathname.match(/^\/r\/([\w-]{6,40})$/);
+if (match) enterRoom(match[1]);
+else showLobby();

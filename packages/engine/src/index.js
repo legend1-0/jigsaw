@@ -5,3 +5,4 @@ export { BoardState, rotateVec, scatterPoints } from './state.js';
 export { buildSprites, spriteSize, chooseSpriteScale } from './sprites.js';
 export { Renderer, pickPixelRatio } from './renderer.js';
 export { InputController } from './input.js';
+export { applyEvent, checkSeq } from './sync.js';

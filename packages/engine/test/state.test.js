@@ -119,3 +119,20 @@ test('scatter: every piece placed, off the board, never on top of another, repea
     assert.deepEqual(scatterPoints(mulberry32(11), p, p.count), pts);
   }
 });
+
+test('snapshot round-trips and mergeInto mirrors snap', () => {
+  const a = solvedState(50);
+  a.scatter(mulberry32(5), { rotation: true });
+  const b = new BoardState(a.puzzle);
+  b.loadSnapshot(a.toSnapshot());
+  assert.deepEqual(b.toSnapshot(), a.toSnapshot());
+  // Make piece 1 line up with piece 0 on the "server" (a), snap, then replay on b.
+  const g0 = a.groups.get(a.pieceGroup[0]);
+  a.setTransform(a.pieceGroup[1], g0.x + 1, g0.y, g0.rot);
+  const res = a.snap(a.pieceGroup[1]);
+  assert.ok(res.merged.length >= 1);
+  const s = a.groups.get(res.id);
+  b.mergeInto(res.id, res.merged, s.x, s.y, s.rot);
+  assert.deepEqual(Array.from(b.pieceGroup), Array.from(a.pieceGroup));
+  assert.equal(b.groups.size, a.groups.size);
+});

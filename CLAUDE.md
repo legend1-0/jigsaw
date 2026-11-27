@@ -10,6 +10,7 @@ Collaborative multiplayer jigsaw PWA. Read `docs/ARCHITECTURE.md` (the approved 
 - Payments are Bachs (docs.bachs.io). Never mark anything paid from a client redirect. Only a verified webhook counts.
 - The engine's pure modules (`generate.js`, `state.js`, `shapes.js`, `rng.js`) must not touch the DOM, because the server reuses them.
 - The puzzle engine stays outside React's render cycle.
+- Working UI theme is LIGHT (the user's preference, 2026-11-27). It is not the final design philosophy, just what we build with for now.
 
 ## Status / session log
 
@@ -18,3 +19,4 @@ Collaborative multiplayer jigsaw PWA. Read `docs/ARCHITECTURE.md` (the approved 
 - 2026-11-27: P3 DONE (mostly): the user paid a sandbox checkout and the room was marked paid via reconcile. Charge id = `charge.payment_id`. A refund of fresh money fails with INSUFFICIENT_BALANCE, so the code now retries refunds in the sweep and reuses open checkouts. 19 tests. Open items: a successful refund once the balance settles (charge ch_c341e6ad557e433a987a47e9d0e78741), and real webhook delivery (M4). Details in docs/DISCOVERY.md (P3 section). Next: P2 voice, or M1 engine, plus the user's real-phone P1 results.
 - 2026-11-27: Real-phone P1 (4 GB Android): 51 fps, so performance is fine. The user said the pieces were too small. Fixed with a compact ring layout, a 56 px opening view on the board corner, a Fit toggle, forgiving taps, sharper sprites within a memory budget, and tier limits by photo resolution (min 48 px per cell). Proposed next: a piece tray (M1). Waiting on the user's feedback on the new build.
 - 2026-11-27: The user approved the 56 px size. They didn't want tidy rings, so the scatter is now random with a minimum gap, in an uneven band around the board (`scatterPoints` in state.js, tested). Next: the user picks between a piece tray and starting real multiplayer (M2/M3).
+- 2026-11-27: Multiplayer started (M3). Server: `server/src/realtime/room.js` (authoritative room: locks, drop/rotate, snap, seq, max 4, lock timeout) and `socket.js` (Socket.IO, validation, rate limits; drop is never limited), entry `server/src/app.js` with a dev-only free room endpoint. Engine: snapshot/merge helpers plus `sync.js`. Client: `prototypes/p4-multiplayer` (lobby, invite link, player chips, held-piece outlines in the holder's colour, reconnect). 25 server tests, including a 3-player random-play convergence test, plus a 2-browser e2e. Light theme applied. `render.yaml` added for free phone testing on Render. Waiting on the user to deploy and test on 2 phones.

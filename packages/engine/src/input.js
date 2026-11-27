@@ -7,12 +7,18 @@ const TAP_SLOP = 8; // px a finger may wander before a tap becomes a drag
 const TAP_TIME = 300; // ms
 
 export class InputController {
-  constructor(canvas, renderer, state, { rotation = true, onDragStart, onDrag, onDrop, onRotate } = {}) {
+  /**
+   * localSnap: snap on drop/rotate here (single player). In multiplayer the
+   * server decides snaps, so it is false and only the move/rotation is local.
+   * canGrab(gid): return false to refuse (e.g. another player holds it).
+   */
+  constructor(canvas, renderer, state, { rotation = true, localSnap = true, canGrab, onDragStart, onDrag, onDrop, onRotate } = {}) {
     this.canvas = canvas;
     this.renderer = renderer;
     this.state = state;
     this.rotation = rotation;
-    this.hooks = { onDragStart, onDrag, onDrop, onRotate };
+    this.localSnap = localSnap;
+    this.hooks = { canGrab, onDragStart, onDrag, onDrop, onRotate };
     this.pointers = new Map();
     this.mode = 'idle'; // idle | press | drag | pan | pinch
     this.press = null;
@@ -59,7 +65,8 @@ export class InputController {
     }
     if (this.pointers.size > 2) return;
 
-    const gid = this.renderer.hitTest(x, y);
+    let gid = this.renderer.hitTest(x, y);
+    if (gid >= 0 && this.hooks.canGrab && !this.hooks.canGrab(gid)) gid = -1;
     this.press = { gid, x, y, lastX: x, lastY: y, t: performance.now() };
     this.mode = gid >= 0 ? 'press' : 'pan';
   }
@@ -118,8 +125,8 @@ export class InputController {
       const [wx, wy] = this.renderer.screenToWorld(pr.x, pr.y);
       this.state.bringToFront(pr.gid);
       this.state.rotateGroup(pr.gid, wx, wy);
-      const result = this.state.snap(pr.gid);
-      this.hooks.onRotate?.(pr.gid, result);
+      const result = this.localSnap ? this.state.snap(pr.gid) : { id: pr.gid, merged: [] };
+      this.hooks.onRotate?.(pr.gid, result, wx, wy);
       this.renderer.requestRender();
     }
     this.mode = 'idle';
@@ -129,11 +136,24 @@ export class InputController {
   finishDrag() {
     const pr = this.press;
     if (!pr) return;
-    const result = this.state.snap(pr.gid);
+    const result = this.localSnap ? this.state.snap(pr.gid) : { id: pr.gid, merged: [] };
     this.hooks.onDrop?.(pr.gid, result);
     this.renderer.requestRender();
     this.mode = 'idle';
     this.press = null;
+  }
+
+  /** Stop the current drag without a drop (e.g. the server refused the grab). */
+  cancelDrag() {
+    if (this.mode === 'drag' || this.mode === 'press') {
+      this.mode = 'idle';
+      this.press = null;
+    }
+  }
+
+  /** Group currently being dragged by this player, or -1. */
+  get draggingGroup() {
+    return this.mode === 'drag' && this.press ? this.press.gid : -1;
   }
 
   onWheel(e) {

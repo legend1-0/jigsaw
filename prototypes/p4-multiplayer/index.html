@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#f4f2ee" />
+    <title>Jigsaw together (test)</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <section id="lobby" hidden>
+      <h1>Jigsaw together</h1>
+      <p class="muted">Multiplayer test. The picture is generated; photo upload and payment come later.</p>
+      <label>Your name <input id="name" maxlength="24" autocomplete="nickname" /></label>
+      <label>Pieces
+        <select id="count"><option>50</option><option selected>100</option><option>150</option><option>200</option><option>300</option><option>500</option></select>
+      </label>
+      <label class="row"><input type="checkbox" id="rotation" checked /> Pieces can be rotated</label>
+      <button id="create" class="primary">Create room</button>
+      <p id="lobby-error" class="error"></p>
+    </section>
+
+    <section id="room" hidden>
+      <canvas id="board"></canvas>
+      <header id="top">
+        <span id="status" class="dot" title="connection"></span>
+        <div id="players"></div>
+        <button id="invite">Invite</button>
+      </header>
+      <footer id="bottom">
+        <button id="fit">Fit</button>
+        <span id="progress" class="muted"></span>
+      </footer>
+      <div id="banner" hidden></div>
+    </section>
+    <div id="toast" hidden></div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

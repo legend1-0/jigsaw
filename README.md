@@ -11,6 +11,8 @@ A collaborative multiplayer jigsaw puzzle PWA. Upload a photo, pay per puzzle, a
 |---|---|
 | `packages/engine/` | Puzzle engine in plain JS: seed-based generation, piece shapes, board state and snapping, sprite cutting, Canvas 2D renderer, touch input. The server will reuse the pure parts (`generate.js`, `state.js`). |
 | `prototypes/p1-render/` | P1 throwaway test page: can a cheap phone draw, drag and snap 500 pieces smoothly? |
+| `server/` | Node server: Bachs payments (`src/payments/`) and the realtime room server (`src/realtime/`, Socket.IO). `npm test` runs all server tests. |
+| `prototypes/p4-multiplayer/` | Multiplayer test page: create a room, share the link, solve together (up to 4 phones). |
 
 ## Run
 
@@ -35,3 +37,19 @@ On the phone:
 5. Repeat with **Photo** and a real camera photo.
 
 P1 passes when drag stays at 50+ fps with tab memory under 200 MB, and sprites are ready in under 3 s on a phone with 2 GB of RAM.
+
+## Multiplayer test (P4)
+
+Locally:
+
+```bash
+cd prototypes/p4-multiplayer && npm install && npm run build
+```
+
+```bash
+cd server && npm install && npm start
+```
+
+Then open http://localhost:3000 in two browser windows.
+
+On real phones, deploy to Render's free plan. The repo has a `render.yaml`: in Render choose **New → Blueprint**, pick this repo and branch, and deploy. The free plan sleeps after about 15 minutes idle, so the first visit takes up to a minute to wake it. Rooms live in memory, so they disappear on every restart or redeploy. That's fine for testing.

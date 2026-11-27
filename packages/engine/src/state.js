@@ -152,6 +152,62 @@ export class BoardState {
   isComplete() {
     return this.groups.size === 1;
   }
+
+  // ---------- sync helpers (server sends, clients apply) ----------
+
+  /** Compact full state: groups in z-order as [id, x, y, rot], plus piece→group. */
+  toSnapshot() {
+    const round = (n) => Math.round(n * 10) / 10;
+    return {
+      groups: this.order.map((id) => {
+        const g = this.groups.get(id);
+        return [id, round(g.x), round(g.y), g.rot];
+      }),
+      pieceGroup: Array.from(this.pieceGroup),
+    };
+  }
+
+  loadSnapshot({ groups, pieceGroup }) {
+    this.pieceGroup = Int32Array.from(pieceGroup);
+    this.groups = new Map();
+    this.order = [];
+    for (const [id, x, y, rot] of groups) {
+      this.groups.set(id, { id, x, y, rot, pieces: [] });
+      this.order.push(id);
+    }
+    for (let p = 0; p < this.pieceGroup.length; p++) this.groups.get(this.pieceGroup[p]).pieces.push(p);
+  }
+
+  setTransform(id, x, y, rot = undefined) {
+    const g = this.groups.get(id);
+    if (!g) return false;
+    g.x = x;
+    g.y = y;
+    if (rot !== undefined) g.rot = rot;
+    return true;
+  }
+
+  /** Apply a merge decided elsewhere: absorb `from` groups into `into`. */
+  mergeInto(into, from, x, y, rot) {
+    if (!this.groups.has(into)) return false;
+    const target = this.groups.get(into);
+    for (const f of from) {
+      const g = this.groups.get(f);
+      if (!g) continue;
+      for (const p of g.pieces) {
+        this.pieceGroup[p] = into;
+        target.pieces.push(p);
+      }
+      this.groups.delete(f);
+      const i = this.order.indexOf(f);
+      if (i >= 0) this.order.splice(i, 1);
+    }
+    target.x = x;
+    target.y = y;
+    target.rot = rot;
+    this.bringToFront(into);
+    return true;
+  }
 }
 
 /**

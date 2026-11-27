@@ -15,7 +15,7 @@ export class Renderer {
   /**
    * @param {{sprites: ImageBitmap[], small?: ImageBitmap[], scale: number, smallScale?: number}} spriteSet
    */
-  constructor(canvas, state, spriteSet, { background = '#1d2330', onFrame } = {}) {
+  constructor(canvas, state, spriteSet, { background = '#f4f2ee', outline = 'rgba(0,0,0,0.22)', onFrame } = {}) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d', { alpha: false });
     this.state = state;
@@ -23,6 +23,9 @@ export class Renderer {
     this.spriteSet = spriteSet;
     this.usedSmall = false;
     this.background = background;
+    this.outline = outline;
+    /** Group id → colour: outline groups held by other players. */
+    this.tints = new Map();
     this.onFrame = onFrame;
     this.view = { scale: 1, ox: 0, oy: 0 };
     this.dpr = pickPixelRatio();
@@ -150,7 +153,7 @@ export class Renderer {
 
     // Faint outline of where the finished picture goes.
     ctx.setTransform(s, 0, 0, s, view.ox * dpr, view.oy * dpr);
-    ctx.strokeStyle = 'rgba(255,255,255,0.18)';
+    ctx.strokeStyle = this.outline;
     ctx.lineWidth = 2 / view.scale;
     ctx.strokeRect(0, 0, puzzle.crop.w, puzzle.crop.h);
 
@@ -176,6 +179,7 @@ export class Renderer {
       // Rotation matrix for quarter turns.
       const cos = rot === 0 ? 1 : rot === 2 ? -1 : 0;
       const sin = rot === 1 ? 1 : rot === 3 ? -1 : 0;
+      const tint = this.tints.get(gid);
       const pieces = g.pieces;
       for (let k = 0; k < pieces.length; k++) {
         const p = pieces[k];
@@ -187,6 +191,12 @@ export class Renderer {
         if (wx < vx0 - reach || wx > vx1 + reach || wy < vy0 - reach || wy > vy1 + reach) continue;
         ctx.setTransform(s * cos, s * sin, -s * sin, s * cos, (view.ox + wx * view.scale) * dpr, (view.oy + wy * view.scale) * dpr);
         ctx.drawImage(images[p], -half, -half, size, size);
+        if (tint) {
+          ctx.translate(-half, -half);
+          ctx.lineWidth = 3 / view.scale;
+          ctx.strokeStyle = tint;
+          ctx.stroke(this.paths[p]);
+        }
         drawn++;
       }
     }

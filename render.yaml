@@ -1,0 +1,14 @@
+# Render blueprint for the multiplayer TEST server (free plan).
+# It serves the P4 test page and the Socket.IO server from one service.
+# Production will run on our own VPS (ADR-010); this is just for phone testing.
+services:
+  - type: web
+    name: jigsaw-realtime-test
+    runtime: node
+    plan: free
+    buildCommand: cd prototypes/p4-multiplayer && npm ci && npm run build && cd ../../server && npm ci --omit=dev
+    startCommand: node server/src/app.js
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
