@@ -57,26 +57,12 @@ export class BoardState {
   }
 
   /**
-   * Lay single pieces out in rings tightly around the board (board area kept
-   * clear), in random order with a little jitter. Compact on purpose: a wide
-   * random spread makes every piece tiny on a phone screen.
+   * Scatter single pieces in a loose, uneven cloud around the board (board
+   * area kept clear). Pieces keep a minimum gap so none hide under another,
+   * and the cloud stays compact so pieces are near where they are needed.
    */
   scatter(rng, { rotation }) {
-    const { crop, cell } = this.puzzle;
-    const spacing = cell * 1.45; // centre to centre, leaves room for tabs
-    const slots = [];
-    for (let ring = 0; slots.length < this.order.length; ring++) {
-      const inset = cell * 0.9 + ring * spacing; // distance from board edge to ring
-      const x0 = -inset, y0 = -inset;
-      const x1 = crop.w + inset, y1 = crop.h + inset;
-      const nx = Math.max(1, Math.round((x1 - x0) / spacing));
-      const ny = Math.max(1, Math.round((y1 - y0) / spacing));
-      const sx = (x1 - x0) / nx, sy = (y1 - y0) / ny;
-      for (let i = 0; i < nx; i++) slots.push([x0 + i * sx, y0], [x1 - i * sx, y1]);
-      for (let j = 0; j < ny; j++) slots.push([x1, y0 + j * sy], [x0, y1 - j * sy]);
-    }
-    // Use the inner rings fully; shuffle which piece goes where.
-    const used = slots.slice(0, this.order.length);
+    const used = scatterPoints(rng, this.puzzle, this.order.length);
     const shuffled = [...this.order];
     for (let i = shuffled.length - 1; i > 0; i--) {
       const j = Math.floor(rng() * (i + 1));
@@ -85,8 +71,7 @@ export class BoardState {
     shuffled.forEach((id, k) => {
       const g = this.groups.get(id);
       g.rot = rotation ? Math.floor(rng() * 4) : 0;
-      const px = used[k][0] + range(rng, -0.12, 0.12) * cell;
-      const py = used[k][1] + range(rng, -0.12, 0.12) * cell;
+      const [px, py] = used[k];
       const [sx, sy] = this.solvedCenter(g.pieces[0]);
       const [rx, ry] = rotateVec(sx, sy, g.rot);
       g.x = px - rx;
@@ -167,4 +152,70 @@ export class BoardState {
   isComplete() {
     return this.groups.size === 1;
   }
+}
+
+/**
+ * Random points around the board for loose pieces ("dart throwing"):
+ * - never inside the board (plus a small margin),
+ * - at least `gap` apart, so pieces do not cover each other,
+ * - inside a wobbly band around the board whose width varies with angle, so
+ *   the cloud has an organic outline instead of a rectangle.
+ * The band widens until every piece fits. Deterministic for a given rng.
+ */
+export function scatterPoints(rng, puzzle, count) {
+  const { crop, cell } = puzzle;
+  const gap = cell * 1.3; // centre to centre
+  const margin = cell * 0.8;
+  const cx = crop.w / 2;
+  const cy = crop.h / 2;
+
+  // Wobble: a few random low-frequency waves around the board.
+  const waves = [1, 2, 3, 5].map((k) => ({ k, amp: range(rng, 0.1, 0.35) / k, phase: range(rng, 0, Math.PI * 2) }));
+  const wobble = (angle) => 1 + waves.reduce((sum, w) => sum + w.amp * Math.sin(w.k * angle + w.phase), 0);
+
+  // Band width so that the band's area holds `count` pieces at about 55% packing.
+  const need = (count * gap * gap) / 0.55;
+  const perim = 2 * (crop.w + crop.h + 4 * margin);
+  let band = (-perim + Math.sqrt(perim * perim + 4 * Math.PI * need)) / (2 * Math.PI);
+
+  // Spatial hash for the minimum-distance check.
+  const grid = new Map();
+  const key = (x, y) => `${Math.floor(x / gap)},${Math.floor(y / gap)}`;
+  const tooClose = (x, y) => {
+    const gx = Math.floor(x / gap);
+    const gy = Math.floor(y / gap);
+    for (let i = gx - 1; i <= gx + 1; i++) {
+      for (let j = gy - 1; j <= gy + 1; j++) {
+        const bucket = grid.get(`${i},${j}`);
+        if (!bucket) continue;
+        for (const [px, py] of bucket) if ((px - x) ** 2 + (py - y) ** 2 < gap * gap) return true;
+      }
+    }
+    return false;
+  };
+
+  const points = [];
+  let tries = 0;
+  while (points.length < count) {
+    const reach = margin + band * 1.4;
+    const x = range(rng, -reach, crop.w + reach);
+    const y = range(rng, -reach, crop.h + reach);
+    // Distance from the board rectangle (0 inside it).
+    const dx = Math.max(-x, 0, x - crop.w);
+    const dy = Math.max(-y, 0, y - crop.h);
+    const d = Math.hypot(dx, dy);
+    const angle = Math.atan2(y - cy, x - cx);
+    if (d >= margin && d <= margin + band * wobble(angle) && !tooClose(x, y)) {
+      points.push([x, y]);
+      const k = key(x, y);
+      if (!grid.has(k)) grid.set(k, []);
+      grid.get(k).push([x, y]);
+    }
+    // Crowded: widen the band a little and keep going.
+    if (++tries > 400 + points.length * 40) {
+      band *= 1.12;
+      tries = 0;
+    }
+  }
+  return points;
 }

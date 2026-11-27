@@ -131,7 +131,7 @@ The user's own Android phone: 4 GB RAM, 8 cores, DPR 2. A photo of 1004×576.
 - 493 pieces: sprites in 1250 ms (worker), live 51 fps, p95 33.6 ms, draw 1.1 ms, about 6 MB of sprites.
 - **Performance is fine. Canvas 2D holds (ADR-001), and PixiJS isn't needed.** The benchmark button wasn't run. Still worth testing a 2 GB phone.
 - **The real problem was UX: the pieces were far too small** (about 14 px even at 54 pieces, about 6 px at 493). Fixes:
-  - **Compact layout:** loose pieces sit in rings close around the board instead of a random spread over 2.2× the board.
+  - **Compact layout:** loose pieces sit close around the board instead of a random spread over 2.2× the board. The first version used tidy rings. The user wanted a natural scatter instead, so now it is random placement with a minimum gap (no piece hides another) inside an uneven, organic band around the board.
   - **Opening view:** pieces are about 56 CSS px (fingertip size), opening on the board's top-left corner. "Fit" toggles between seeing everything and grab size. Zoom limits are 0.85× fit to 180 px per piece.
   - **Forgiving taps:** a touch within 18 px of a piece grabs the nearest one.
   - **Sharper sprites:** they're rendered up to 4× (about 200 device px per cell), within a 48 MB budget (32 MB on 2 GB phones).

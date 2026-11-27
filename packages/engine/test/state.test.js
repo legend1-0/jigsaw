@@ -100,3 +100,22 @@ test('locked groups are not snapped onto', () => {
   const locked = new Set(neighbours(s.puzzle, 1).map((q) => s.pieceGroup[q]));
   assert.equal(s.snap(1, (id) => locked.has(id)).merged.length, 0);
 });
+
+test('scatter: every piece placed, off the board, never on top of another, repeatable', async () => {
+  const { scatterPoints } = await import('../src/state.js');
+  for (const target of [50, 200, 500]) {
+    const p = generatePuzzle({ seed: 3, imageW: 2048, imageH: 1536, target });
+    const pts = scatterPoints(mulberry32(11), p, p.count);
+    assert.equal(pts.length, p.count);
+    const gap = p.cell * 1.3;
+    for (const [x, y] of pts) {
+      const dx = Math.max(-x, 0, x - p.crop.w);
+      const dy = Math.max(-y, 0, y - p.crop.h);
+      assert.ok(Math.hypot(dx, dy) >= p.cell * 0.8 - 1e-9, 'inside board margin');
+    }
+    for (let i = 0; i < pts.length; i++)
+      for (let j = i + 1; j < pts.length; j++)
+        assert.ok(Math.hypot(pts[i][0] - pts[j][0], pts[i][1] - pts[j][1]) >= gap - 1e-9, 'pieces overlap');
+    assert.deepEqual(scatterPoints(mulberry32(11), p, p.count), pts);
+  }
+});
