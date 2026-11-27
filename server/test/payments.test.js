@@ -116,7 +116,7 @@ test('wrong amount or currency never unlocks the room', async () => {
   const { checkoutId } = await service.startCreation(room);
   assert.equal(await service.handleEvent(succeeded('evt_e', checkoutId, '1.00')), 'mismatch');
   assert.equal((await store.getRoom(room.id)).status, 'pending_payment');
-  const { checkoutId: c2 } = await service.startCreation(room);
+  const { checkoutId: c2 } = await service.startCreation(room); // mismatch row is not pending, so a new checkout
   assert.equal(await service.handleEvent(succeeded('evt_f', c2, '150.00', { currency: 'USD' })), 'mismatch');
   assert.equal((await store.getRoom(room.id)).status, 'pending_payment');
 });
@@ -124,7 +124,9 @@ test('wrong amount or currency never unlocks the room', async () => {
 test('paying twice for one room refunds the second payment', async () => {
   const { service, store, bachs, room } = await setup();
   const a = await service.startCreation(room);
-  const b = await service.startCreation(room); // e.g. creator opened checkout in two tabs
+  await store.updatePayment(a.paymentId, { checkoutUrl: null }); // force a second, separate checkout
+  const b = await service.startCreation(room);
+  assert.notEqual(a.checkoutId, b.checkoutId);
   assert.equal(await service.handleEvent(succeeded('evt_g', a.checkoutId)), 'paid');
   assert.equal(await service.handleEvent(succeeded('evt_h', b.checkoutId)), 'refunded-duplicate');
   assert.equal(bachs.calls.refunds.length, 1);
@@ -155,9 +157,10 @@ test('reconcile asks Bachs when the webhook is late, and only after the wait', a
   assert.equal(await service.reconcile(paymentId), 'too-soon');
   clock.t += 61_000;
   assert.equal(await service.reconcile(paymentId), 'still-open');
-  bachs.checkoutState[checkoutId] = { checkout_id: checkoutId, status: 'completed', payment_status: 'succeeded', amount: '150.00', currency: 'NGN', charge: { charge_id: 'ch_r' } };
+  bachs.checkoutState[checkoutId] = { checkout_id: checkoutId, status: 'completed', payment_status: 'succeeded', amount: '150.00', currency: 'NGN', charge: { payment_id: 'ch_r' } }; // real sandbox shape
   assert.equal(await service.reconcile(paymentId), 'paid');
   assert.equal((await store.getRoom(room.id)).status, 'paid');
+  assert.equal((await store.getPayment(paymentId)).chargeId, 'ch_r');
   // The webhook arriving afterwards changes nothing.
   assert.equal(await service.handleEvent(succeeded('evt_m', checkoutId)), 'already-paid');
 });
@@ -249,4 +252,44 @@ test('client sends the documented request to Bachs', async () => {
 
   const failing = createBachsClient({ apiKey: 'k', fetch: async () => new Response('{"error_code":"DEPOSIT_LIMIT_EXCEEDED","detail":"x"}', { status: 400 }) });
   await assert.rejects(failing.createCheckout({ amount: '1', reference: 'r', idempotencyKey: 'r' }), { code: 'DEPOSIT_LIMIT_EXCEEDED', status: 400 });
+});
+
+test('tapping Pay twice reuses the open checkout', async () => {
+  const { service, bachs, room } = await setup();
+  const a = await service.startCreation(room);
+  const b = await service.startCreation(room);
+  assert.equal(b.checkoutUrl, a.checkoutUrl);
+  assert.ok(b.reused);
+  assert.equal(bachs.calls.checkouts.length, 1);
+});
+
+test('refund blocked by unsettled balance is retried by the sweep; 409 counts as done', async () => {
+  const { service, store, bachs, room, clock } = await setup();
+  const a = await service.startCreation(room);
+  await store.updatePayment(a.paymentId, { checkoutUrl: null });
+  const b = await service.startCreation(room);
+  const realRefund = bachs.refund.bind(bachs);
+  let mode = 'balance';
+  bachs.refund = async (p) => {
+    if (mode === 'balance') throw Object.assign(new Error('Bachs API 400: INSUFFICIENT_BALANCE'), { status: 400, code: 'INSUFFICIENT_BALANCE' });
+    if (mode === 'conflict') throw Object.assign(new Error('Bachs API 409'), { status: 409 });
+    return realRefund(p);
+  };
+  await service.handleEvent(succeeded('evt_s1', a.checkoutId));
+  assert.equal(await service.handleEvent(succeeded('evt_s2', b.checkoutId)), 'refunded-duplicate');
+  assert.equal((await store.getPayment(b.paymentId)).status, 'refund_needed');
+  assert.equal(await service.retryRefunds(), 0); // too soon
+  clock.t += 11 * 60_000;
+  assert.equal(await service.retryRefunds(), 1); // still no balance
+  assert.equal((await store.getPayment(b.paymentId)).status, 'refund_needed');
+  clock.t += 11 * 60_000;
+  mode = 'ok';
+  await service.retryRefunds();
+  assert.equal((await store.getPayment(b.paymentId)).status, 'refunded');
+
+  // A refund that already exists at Bachs (409) is treated as done.
+  await store.updatePayment(b.paymentId, { status: 'refund_needed', refundAttemptAt: 0 });
+  mode = 'conflict';
+  await service.retryRefunds();
+  assert.equal((await store.getPayment(b.paymentId)).status, 'refunded');
 });

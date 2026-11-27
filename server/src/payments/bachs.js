@@ -75,10 +75,10 @@ export function createBachsClient({ apiKey, baseUrl = BACHS_SANDBOX_URL, fetch: 
     },
 
     /** Full refund (e.g. a room paid twice). reference must be unique per account. */
-    refund({ chargeId, reference, reason }) {
+    refund({ chargeId, reference, reason, simulatedOutcome }) {
       return call('POST', '/v1/refunds', {
         idempotencyKey: reference,
-        body: { charge_id: chargeId, reference, reason, idempotency_key: reference },
+        body: { charge_id: chargeId, reference, reason, idempotency_key: reference, simulated_outcome: simulatedOutcome },
       });
     },
   };

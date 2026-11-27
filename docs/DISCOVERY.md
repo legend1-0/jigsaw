@@ -108,3 +108,17 @@ Emulated Pixel 5 in headless Chromium. CPU throttling stands in for a cheap phon
 - **UX finding (expected):** with all 500 pieces fitted on a portrait phone, each piece is tiny (about 20 px). M1 needs a better layout: scatter matched to the screen shape, plus a piece tray or edge filter, and to start zoomed in.
 - Bugs found and fixed: concurrent builds racing each other, snap on a group that was already merged, per-piece allocations in the draw loop.
 - Total client JS for P1 is 7 KB gzipped.
+
+## P3 Bachs sandbox: results (2026-11-27)
+
+- Auth with a 4-scope key (payments read/write, refunds read/write) works.
+- NGN 100 and NGN 150 checkouts are created with `pricing`, limited to `NGN_CARD` and `NGN_BANK_TRANSFER`. The hosted page collects the buyer's name and email, so we need no accounts.
+- **Bachs rejects `localhost` as `success_url`**, so dev and staging need a public URL.
+- The user paid NGN 100 on the phone. Our server marked the room paid **from the Bachs API lookup (reconciliation), not the redirect**. Fee was NGN 2.00 (2% card), as documented.
+- **The charge id is `charge.payment_id`** (value `ch_...`) on `GET /v1/checkout-sessions/{id}`. The code now uses it.
+- **Refunds can't be funded from unsettled money:** an immediate refund of a fresh payment returned `400 INSUFFICIENT_BALANCE`, so the request format was accepted. Design changes made:
+  - Failed refunds are marked `refund_needed` and retried by the sweep every 10 minutes. A 409 ("refund already exists") counts as done.
+  - The duplicate-payment risk is cut at the source: a room with an open checkout reuses that link instead of creating a new one.
+- **Still to verify:**
+  - A refund that succeeds, once the sandbox balance settles. The settlement time is unknown, so check the dashboard or `GET /v1/balances` later.
+  - Webhooks delivered to a real endpoint. That needs a public URL or `bachs listen`, and will be done with the deployed backend in M4.

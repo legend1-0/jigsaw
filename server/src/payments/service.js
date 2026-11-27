@@ -40,7 +40,7 @@ export function createPaymentService({ bachs, store, publicUrl, log = console, n
         expiresInMinutes: 30,
         idempotencyKey: payment.id,
       });
-      await store.updatePayment(payment.id, { checkoutId: checkout.checkout_id });
+      await store.updatePayment(payment.id, { checkoutId: checkout.checkout_id, checkoutUrl: checkout.checkout_url });
       return { paymentId: payment.id, checkoutUrl: checkout.checkout_url, checkoutId: checkout.checkout_id };
     } catch (err) {
       await store.updatePayment(payment.id, { status: 'error', error: String(err.message) });
@@ -97,8 +97,15 @@ export function createPaymentService({ bachs, store, publicUrl, log = console, n
       const r = await bachs.refund({ chargeId, reference: `refund-${paymentId}`, reason });
       await store.updatePayment(paymentId, { status: 'refunded', refundId: r?.refund_id, refundReason: reason });
     } catch (err) {
-      await store.updatePayment(paymentId, { status: 'refund_needed', refundReason: reason, error: String(err.message) });
-      log.error?.('refund failed', { paymentId, err: err.message });
+      if (err.status === 409) {
+        // "A refund already exists for this charge": an earlier attempt went through.
+        await store.updatePayment(paymentId, { status: 'refunded', refundReason: reason });
+        return;
+      }
+      // Commonly INSUFFICIENT_BALANCE: a fresh payment has not settled yet, so
+      // the refund cannot be funded. The sweep retries (retryRefunds).
+      await store.updatePayment(paymentId, { status: 'refund_needed', refundReason: reason, refundChargeId: chargeId, error: String(err.message), refundAttemptAt: now() });
+      log.warn?.('refund deferred', { paymentId, err: err.message });
     }
   }
 
@@ -142,7 +149,20 @@ export function createPaymentService({ bachs, store, publicUrl, log = console, n
 
   return {
     async startCreation(room) {
+      // Reuse an open checkout for this room instead of making a second one,
+      // so tapping Pay twice (or two tabs) does not lead to paying twice.
+      const existing = (await store.listPaymentsForRoom(room.id)).find(
+        (p) => p.kind === 'creation' && p.status === 'pending' && p.checkoutUrl && now() - p.createdAt < 25 * 60_000,
+      );
+      if (existing) return { paymentId: existing.id, checkoutUrl: existing.checkoutUrl, checkoutId: existing.checkoutId, reused: true };
       return startCheckout(room, 'creation', creationPrice(room.tier));
+    },
+
+    /** Sweep job: retry refunds that could not be funded yet. */
+    async retryRefunds({ minGapMs = 10 * 60_000 } = {}) {
+      const due = (await store.listPaymentsByStatus('refund_needed')).filter((p) => p.refundChargeId && now() - (p.refundAttemptAt || 0) >= minGapMs);
+      for (const p of due) await refund(p.id, p.refundChargeId, p.refundReason);
+      return due.length;
     },
 
     async startExtension(room) {
@@ -179,7 +199,8 @@ export function createPaymentService({ bachs, store, publicUrl, log = console, n
       const paid = checkout?.payment_status === 'succeeded' || checkout?.payment_status === 'paid';
       if (!paid) return `still-${checkout?.status || 'unknown'}`;
       return applySuccess(payment, {
-        chargeId: checkout.charge?.charge_id || checkout.charge_id || null, // field name to confirm in sandbox
+        // Confirmed in sandbox 2026-11-27: the charge id (ch_...) is charge.payment_id.
+        chargeId: checkout.charge?.payment_id || checkout.charge?.charge_id || null,
         amount: checkout.amount,
         currency: checkout.currency,
         source: 'reconcile',

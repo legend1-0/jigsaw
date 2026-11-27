@@ -39,6 +39,9 @@ export function createMemoryStore() {
     async listPaymentsForRoom(roomId) {
       return [...payments.values()].filter((p) => p.roomId === roomId).map(clone);
     },
+    async listPaymentsByStatus(status) {
+      return [...payments.values()].filter((p) => p.status === status).map(clone);
+    },
     async updatePayment(id, patch) {
       Object.assign(payments.get(id), patch);
     },
