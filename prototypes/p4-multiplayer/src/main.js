@@ -22,16 +22,23 @@ const lowMemory = (navigator.deviceMemory || 4) <= 2;
 
 // ---------- identity (no accounts: a random id kept on this phone) ----------
 
+// crypto.randomUUID only exists on https or localhost; getRandomValues works
+// everywhere, including http://192.168.x.x when testing over Wi-Fi.
+function randomId() {
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  return Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+}
+
 function playerId() {
   try {
     let id = localStorage.getItem('jigsaw.player');
     if (!id) {
-      id = crypto.randomUUID();
+      id = randomId();
       localStorage.setItem('jigsaw.player', id);
     }
     return id;
   } catch {
-    return (window.__pid ||= crypto.randomUUID());
+    return (window.__pid ||= randomId());
   }
 }
 function savedName() {
@@ -308,10 +315,10 @@ async function enterRoom(roomId) {
     const url = location.href;
     try {
       if (navigator.share) await navigator.share({ title: 'Solve a jigsaw with me', url });
-      else {
+      else if (navigator.clipboard) {
         await navigator.clipboard.writeText(url);
         toast('Link copied');
-      }
+      } else prompt('Copy this link', url); // plain http has no clipboard API
     } catch {}
   };
 
