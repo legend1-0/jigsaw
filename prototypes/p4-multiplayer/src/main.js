@@ -126,7 +126,9 @@ async function enterRoom(roomId) {
   let building = null;
   let drag = null; // { g, start:{x,y,rot}, timer, lastSent }
 
-  const socket = io(SERVER, { auth: { roomId, playerId: me, name }, transports: ['websocket', 'polling'] });
+  // Default transports: start on HTTP long-polling, then upgrade to WebSocket when
+  // the network and host allow it. Works on hosts or carriers that block WebSockets.
+  const socket = io(SERVER, { auth: { roomId, playerId: me, name } });
 
   const setStatus = (s) => {
     $('status').className = `dot ${s}`;
