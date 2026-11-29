@@ -9,7 +9,7 @@
   "scripts": {
     "test": "node --test test/*.test.js",
     "p3": "node --env-file-if-exists=.env src/p3-harness.js",
-    "start": "node --env-file-if-exists=.env src/app.js"
+    "start": "node src/app.js"
   },
   "dependencies": {
     "express": "5.1.0",

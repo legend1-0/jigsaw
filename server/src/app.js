@@ -22,6 +22,7 @@ import { createMemoryStore } from './payments/memory-store.js';
 import { createPaymentService } from './payments/service.js';
 import { createBachsClient, BACHS_SANDBOX_URL } from './payments/bachs.js';
 import { bachsWebhookRouter } from './payments/webhook-route.js';
+import { loadEnvFile, explainBachsKey } from './env.js';
 
 const TIERS = [50, 100, 150, 200, 300, 500];
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -112,9 +113,11 @@ export function createServer({
 
 // Run directly: node src/app.js
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const envReport = loadEnvFile(path.resolve(here, '../.env'));
   const staticDir = process.env.STATIC_DIR || path.resolve(here, '../../prototypes/p4-multiplayer/dist');
-  const key = process.env.BACHS_API_KEY;
-  const bachs = key ? createBachsClient({ apiKey: key, baseUrl: process.env.BACHS_BASE_URL || BACHS_SANDBOX_URL }) : null;
+  const key = (process.env.BACHS_API_KEY || '').trim();
+  const keyProblem = explainBachsKey(envReport, key);
+  const bachs = key && !keyProblem ? createBachsClient({ apiKey: key, baseUrl: process.env.BACHS_BASE_URL || BACHS_SANDBOX_URL }) : null;
   const { server } = createServer({
     staticDir,
     corsOrigin: process.env.CORS_ORIGIN,
@@ -127,5 +130,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     reconcileAfterMs: process.env.BACHS_WEBHOOK_SECRET ? 30_000 : 4_000,
   });
   const port = Number(process.env.PORT || 3000);
-  server.listen(port, () => console.log(`jigsaw server on :${port} (payments ${bachs ? 'ON, Bachs ' + (process.env.BACHS_BASE_URL || 'sandbox') : 'OFF: free test rooms'})`));
+  server.listen(port, () => {
+    console.log(`jigsaw server on :${port} (payments ${bachs ? 'ON, Bachs ' + (process.env.BACHS_BASE_URL || 'sandbox') : 'OFF: free test rooms'})`);
+    if (!bachs) console.log(`  why payments are off: ${keyProblem}`);
+  });
 }
