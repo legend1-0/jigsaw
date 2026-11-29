@@ -105,3 +105,19 @@ Rules:
   The character appears in the presence bar, on held pieces, in moment toasts, on the finish screen and on the share card.
 - **The real app is built in React** (ADR-009). The canvas mockup is a design picture only.
 - **v0 mockup (design canvas):** https://claude.ai/artifact/WSg8Ghwk467CKmikmcy9mv (private to the user). Screens: Pick a photo, Choose your challenge, Make your character, Ready, Puzzle room, You did it, and the Character component.
+
+## Accent and font CHANGED (2026-11-29, the user's choice)
+
+The user rejected #CC5500 (the darker #B34A00 button tone came out muddy) and Bricolage Grotesque. From four compared directions they picked **D's colour with A's font**:
+
+- **Accent: Coral red `#D63A26`.** It works for brand and buttons alike (white text 4.67:1, passes AA).
+  - Pressed edge: `#A32A1A`.
+  - Tint (selected background): `#FCE9E6`.
+  - Done-step bars: `#F2B8AE`.
+  - Glow: `rgba(214,58,38,0.28)`.
+  - Unread badges use the accent.
+- **Display font: Sora** (Google Fonts, `wght 400..800`), letter-spacing about -0.02em. Body stays system UI.
+- **Player colours:** teal `#0F9D94`, indigo `#5B5BD6`, **plum `#9C36B5`** (replaces rose, which was too close to coral), gold `#D39B00`.
+- **Errors:** coral is now the accent, so error states must not rely on colour alone. Use an icon plus wording, and ink/red outline styling. To be refined in the React build.
+
+These supersede the accent and type rows in the tokens table above.
