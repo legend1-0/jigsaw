@@ -121,3 +121,13 @@ The user rejected #CC5500 (the darker #B34A00 button tone came out muddy) and Br
 - **Errors:** coral is now the accent, so error states must not rely on colour alone. Use an icon plus wording, and ink/red outline styling. To be refined in the React build.
 
 These supersede the accent and type rows in the tokens table above.
+
+## Sample photo (2026-11-29)
+
+- The mockup's sample puzzle is a royalty-free Unsplash photo: friends with their arms around each other at a golden sunset.
+- Source: `https://images.unsplash.com/photo-1511632765486-a01980e01a18`. Photos served from images.unsplash.com/photo-… fall under the free Unsplash License (commercial use, no attribution required). Paid Unsplash+ photos come from plus.unsplash.com instead.
+- The photographer's page couldn't be opened from the session, because unsplash.com blocks automated browsers. Credit the photographer if we use the photo in marketing.
+- It's used on every mockup screen (hero, cut preview, ready card, room pieces, finish).
+- Other candidates I looked at:
+  - `photo-1517486808906-6ca8b3f04846`: a diverse group smiling on a bench.
+  - `photo-1529156069898-49953e39b3ac`: friends on a bench by the sea.
