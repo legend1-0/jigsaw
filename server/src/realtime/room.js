@@ -8,6 +8,10 @@ import { mulberry32 } from '../../../packages/engine/src/rng.js';
 
 export const MAX_PLAYERS = 4; // PD-1
 export const LOCK_TIMEOUT_MS = 8000;
+export const MAX_ROOM_MINUTES = 6 * 60; // PD-3 hard cap including extensions
+export const UNSTARTED_TTL_MS = 24 * 60 * 60 * 1000; // paid but nobody ever joined
+/** Play time included with the puzzle (PD-3): 1 h up to 199 pieces, 2 h for 200-500. */
+export const includedMinutesFor = (target) => (target < 200 ? 60 : 120);
 export const CHAT_MAX = 300;
 const CHAT_KEEP = 100;
 const COLORS = ['#e4572e', '#2e86ab', '#3bb273', '#9d4edd'];
@@ -20,9 +24,13 @@ const r1 = (n) => Math.round(n * 10) / 10;
 
 export class Room {
   /** @param {string} id @param {PuzzleConfig} config */
-  constructor(id, config, { now = () => Date.now() } = {}) {
+  /**
+   * @param {{creatorId?: string}} [opts] creatorId: the clock starts when someone else joins (PD-3)
+   */
+  constructor(id, config, { now = () => Date.now(), creatorId = config.creatorId || null } = {}) {
     this.id = id;
     this.config = config;
+    this.creatorId = creatorId;
     this.now = now;
     this.puzzle = generatePuzzle(config);
     this.state = new BoardState(this.puzzle);
@@ -40,6 +48,68 @@ export class Room {
     this.chatSeq = 0;
     /** Players currently in the voice call. */
     this.voice = new Map(); // playerId → { muted }
+    // Timer (PD-3): starts when the first friend joins, not at payment.
+    this.totalMinutes = includedMinutesFor(config.target);
+    this.startedAt = null;
+    this.expiresAt = null;
+    this.expiredAt = null;
+  }
+
+  // ---------- timer ----------
+
+  timer() {
+    return {
+      startedAt: this.startedAt,
+      expiresAt: this.expiresAt,
+      totalMinutes: this.totalMinutes,
+      maxMinutes: MAX_ROOM_MINUTES,
+      expired: !!this.expiredAt,
+      now: this.now(), // lets clients correct for a wrong phone clock
+    };
+  }
+
+  get expired() {
+    return !!this.expiredAt;
+  }
+
+  /** Start the clock if this join is the first friend. Returns true if it started now. */
+  maybeStart(playerId) {
+    if (this.startedAt || this.expiredAt) return false;
+    const friend = this.creatorId ? playerId !== this.creatorId : this.players.size >= 2;
+    if (!friend) return false;
+    this.startedAt = this.now();
+    this.expiresAt = this.startedAt + this.totalMinutes * 60_000;
+    return true;
+  }
+
+  /** Add play time (a paid extension). */
+  extend(minutes = 60) {
+    if (this.expiredAt) return { error: 'ROOM_EXPIRED' };
+    if (!this.startedAt) return { error: 'NOT_STARTED' };
+    if (this.totalMinutes + minutes > MAX_ROOM_MINUTES) return { error: 'ROOM_AT_LIMIT' };
+    this.totalMinutes += minutes;
+    this.expiresAt += minutes * 60_000;
+    return { ok: true };
+  }
+
+  /** Set the timer from the payments record (after an extension was paid elsewhere). */
+  syncTimer({ expiresAt, totalMinutes }) {
+    if (this.expiredAt || !this.startedAt) return false;
+    if (expiresAt > this.expiresAt) this.expiresAt = expiresAt;
+    if (totalMinutes > this.totalMinutes) this.totalMinutes = totalMinutes;
+    return true;
+  }
+
+  /** Called every few seconds. Returns true once, when the room expires. */
+  tick() {
+    if (this.expiredAt) return false;
+    const t = this.now();
+    const timeUp = this.expiresAt && t >= this.expiresAt;
+    const neverStarted = !this.startedAt && t - this.createdAt > UNSTARTED_TTL_MS;
+    if (!timeUp && !neverStarted) return false;
+    this.expiredAt = t;
+    this.locks.clear();
+    return true;
   }
 
   // ---------- chat ----------
@@ -139,6 +209,7 @@ export class Room {
       completed: !!this.completedAt,
       chat: this.chat,
       voice: this.voicePeers(),
+      timer: this.timer(),
     };
   }
 
@@ -150,6 +221,7 @@ export class Room {
   }
 
   grab(playerId, gid) {
+    if (this.expiredAt) return { denied: true, reason: 'ROOM_EXPIRED' };
     if (!this.state.groups.has(gid)) return { denied: true, reason: 'NO_GROUP' };
     if (this.isLockedByOther(gid, playerId)) return { denied: true, reason: 'LOCKED' };
     // One group at a time per player.
@@ -161,7 +233,7 @@ export class Room {
 
   move(playerId, gid, x, y) {
     const l = this.locks.get(gid);
-    if (!l || l.playerId !== playerId || !validNum(x) || !validNum(y)) return null;
+    if (this.expiredAt || !l || l.playerId !== playerId || !validNum(x) || !validNum(y)) return null;
     l.at = this.now();
     const g = this.state.groups.get(gid);
     // Moves carry the group's absolute translation.
@@ -173,7 +245,7 @@ export class Room {
   /** Finger lifted: place the group, then snap it to matching neighbours. */
   drop(playerId, gid, x, y) {
     const l = this.locks.get(gid);
-    if (!l || l.playerId !== playerId || !validNum(x) || !validNum(y)) return { denied: true };
+    if (this.expiredAt || !l || l.playerId !== playerId || !validNum(x) || !validNum(y)) return { denied: true };
     this.locks.delete(gid);
     this.state.setTransform(gid, x, y);
     return this.afterChange(gid);
@@ -199,7 +271,7 @@ export class Room {
     }
     if (this.state.isComplete() && !this.completedAt) {
       this.completedAt = this.now();
-      events.push(['room:completed', { seq: ++this.seq, durationMs: this.completedAt - this.createdAt }]);
+      events.push(['room:completed', { seq: ++this.seq, durationMs: this.completedAt - (this.startedAt || this.createdAt) }]);
     }
     return { events };
   }

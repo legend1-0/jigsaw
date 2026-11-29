@@ -18,7 +18,7 @@ import { creationPrice, EXTENSION_PRICE, MAX_ROOM_MINUTES } from './pricing.js';
 
 const SUCCESS_TYPES = new Set(['collection.succeeded', 'checkout.completed']);
 
-export function createPaymentService({ bachs, store, publicUrl, log = console, now = () => Date.now() }) {
+export function createPaymentService({ bachs, store, publicUrl, log = console, now = () => Date.now(), onExtended }) {
   async function startCheckout(room, kind, amount, base = publicUrl) {
     const payment = await store.createPayment({
       id: crypto.randomUUID(),
@@ -35,7 +35,7 @@ export function createPaymentService({ bachs, store, publicUrl, log = console, n
         currency: 'NGN',
         reference: payment.id,
         metadata: { room_id: room.id, payment_id: payment.id, kind },
-        successUrl: `${base}/paid?room=${room.id}`,
+        successUrl: kind === 'extension' ? `${base}/r/${room.id}?ext=1` : `${base}/paid?room=${room.id}`,
         cancelUrl: `${base}/?cancelled=${room.id}`,
         expiresInMinutes: 30,
         idempotencyKey: payment.id,
@@ -82,7 +82,9 @@ export function createPaymentService({ bachs, store, publicUrl, log = console, n
       await refund(payment.id, chargeId, running ? 'Room is at the 6 hour limit' : 'Room ended before the extension was paid');
       return 'refunded-late-extension';
     }
-    await store.updateRoom(room.id, { expiresAt: fresh.expiresAt + 60 * 60 * 1000, totalMinutes: fresh.totalMinutes + 60 });
+    const timer = { expiresAt: fresh.expiresAt + 60 * 60 * 1000, totalMinutes: fresh.totalMinutes + 60 };
+    await store.updateRoom(room.id, timer);
+    await onExtended?.(room.id, timer);
     return 'extended';
   }
 

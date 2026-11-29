@@ -149,6 +149,7 @@ export async function showLobby({ toast, savedName, saveName }) {
           tier: Number($('count').value),
           seed,
           returnOrigin: location.origin,
+          playerId: localStorage.getItem('jigsaw.player') || undefined,
         }),
       });
       const j = await res.json();
@@ -168,7 +169,7 @@ export async function showLobby({ toast, savedName, saveName }) {
   // Testing without a photo: generated picture, always free.
   $('dev-room').onclick = async () => {
     saveName($('name').value.trim());
-    const res = await fetch(`${SERVER}/api/dev/rooms`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ target: 100 }) });
+    const res = await fetch(`${SERVER}/api/dev/rooms`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ target: 100, playerId: localStorage.getItem('jigsaw.player') || undefined }) });
     const j = await res.json();
     if (res.ok) location.href = `/r/${j.roomId}`;
   };

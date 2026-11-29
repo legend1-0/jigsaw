@@ -122,6 +122,16 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 #chat-form { display: flex; gap: 8px; padding: 8px 10px; border-top: 1px solid var(--line); }
 #chat-input { flex: 1; min-width: 0; font-size: 16px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
 
+/* clock + extension + end screen (plain on purpose; restyled in the UI overhaul) */
+.clock { position: absolute; top: calc(max(8px, env(safe-area-inset-top)) + 52px); right: 10px; background: rgba(255,255,255,0.92); border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; font-variant-numeric: tabular-nums; font-weight: 600; font-size: 14px; }
+.clock.low { color: var(--danger); border-color: var(--danger); }
+#extend-bar { position: absolute; left: 10px; right: 10px; bottom: calc(var(--bar-h, 64px) + 10px); display: flex; align-items: center; gap: 10px; background: var(--text); color: #fff; padding: 10px 12px; border-radius: 12px; }
+#extend-bar span { flex: 1; font-size: 14px; }
+#end { position: absolute; inset: 0; background: rgba(244,242,238,0.92); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 5; }
+.end-card { width: 100%; max-width: 420px; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 18px; text-align: center; box-shadow: 0 10px 30px rgba(0,0,0,0.08); }
+.end-card h2 { margin: 0 0 4px; }
+.end-card img { width: 100%; border-radius: 10px; margin: 12px 0; display: block; }
+.end-actions { display: flex; flex-direction: column; gap: 8px; }
 #paid { max-width: 420px; margin: 0 auto; padding: max(40px, env(safe-area-inset-top)) 16px; }
 .file-button { display: flex !important; flex-direction: row !important; align-items: center; justify-content: center; min-height: 52px; border: 2px dashed var(--line); border-radius: 12px; background: var(--surface); font-weight: 600; cursor: pointer; }
 .file-button input { display: none; }

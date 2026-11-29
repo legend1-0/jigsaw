@@ -73,8 +73,9 @@ export function roomsApi({ storage, store, payments, live, publicUrl, allowTunne
     if (!up.tiers.includes(target)) return { error: 'BAD_TIER' };
     const seed = Number(body.seed);
     if (!Number.isInteger(seed) || seed < 0 || seed >= 2 ** 31) return { error: 'BAD_SEED' };
+    const creatorId = typeof body.playerId === 'string' && body.playerId.length >= 8 && body.playerId.length <= 64 ? body.playerId : null;
     return {
-      config: { seed, imageW: up.w, imageH: up.h, target, rotation: false, imageUrl: up.url },
+      config: { seed, imageW: up.w, imageH: up.h, target, rotation: false, imageUrl: up.url, creatorId },
     };
   }
 
@@ -111,7 +112,7 @@ export function roomsApi({ storage, store, payments, live, publicUrl, allowTunne
   router.get('/api/rooms/:id', async (req, res) => {
     const rec = await store.getRoom(req.params.id);
     if (!rec) return res.status(404).json({ error: { code: 'NOT_FOUND' } });
-    if (rec.status === 'pending_payment' && payments) {
+    if (['pending_payment', 'active'].includes(rec.status) && payments) {
       for (const p of await store.listPaymentsForRoom(rec.id)) {
         if (p.status === 'pending' || p.status === 'expired') {
           try {
@@ -123,8 +124,80 @@ export function roomsApi({ storage, store, payments, live, publicUrl, allowTunne
     const fresh = await store.getRoom(rec.id);
     const isLive = ['paid', 'active'].includes(fresh.status);
     if (isLive) await goLive(fresh.id);
-    res.json({ roomId: fresh.id, status: isLive ? 'ready' : fresh.status, tier: fresh.tier });
+    const room = live.rooms.get(fresh.id);
+    res.json({ roomId: fresh.id, status: isLive ? 'ready' : fresh.status, tier: fresh.tier, timer: room?.timer() ?? null });
   });
 
-  return { router, goLive, uploads };
+  // ---------- timer and extensions (PD-3) ----------
+
+  /** Keep the payments record in step with the live room (extension checks use it). */
+  const hooks = {
+    async onTimerStart(room) {
+      const rec = await store.getRoom(room.id);
+      if (rec) await store.updateRoom(room.id, { status: 'active', startedAt: room.startedAt, expiresAt: room.expiresAt, totalMinutes: room.totalMinutes });
+    },
+    async onExpired(room) {
+      const rec = await store.getRoom(room.id);
+      if (rec) await store.updateRoom(room.id, { status: 'expired', expiredAt: room.expiredAt });
+    },
+  };
+
+  /** An extension was paid (webhook or reconcile): update the live room and tell everyone. */
+  function applyExtension(id, timer) {
+    const room = live.rooms.get(id);
+    if (room && room.syncTimer(timer)) live.emit(id, 'timer', room.timer());
+  }
+
+  router.post('/api/rooms/:id/extensions', express.json({ limit: '1kb' }), async (req, res) => {
+    const room = live.rooms.get(req.params.id);
+    if (!room) return res.status(404).json({ error: { code: 'NOT_FOUND' } });
+    if (room.expired) return res.status(409).json({ error: { code: 'ROOM_EXPIRED', message: 'This room has ended.' } });
+    if (!room.startedAt) return res.status(409).json({ error: { code: 'NOT_STARTED', message: 'The timer has not started yet.' } });
+    const rec = await store.getRoom(room.id);
+    if (payments && rec) {
+      // Make sure the record matches the live timer before the service checks it.
+      await store.updateRoom(room.id, { status: 'active', expiresAt: room.expiresAt, totalMinutes: room.totalMinutes });
+      const base = returnBase(req.body?.returnOrigin);
+      if (!base) return res.status(500).json({ error: { code: 'NO_PUBLIC_URL' } });
+      try {
+        const { checkoutUrl } = await payments.startExtension(await store.getRoom(room.id), { returnBase: base });
+        return res.json({ checkoutUrl, price: '100.00' });
+      } catch (err) {
+        const known = { EXTENSION_TOO_EARLY: 'You can add time in the last 10 minutes.', ROOM_AT_LIMIT: 'This room is at the 6 hour limit.', ROOM_EXPIRED: 'This room has ended.' };
+        if (known[err.code]) return res.status(409).json({ error: { code: err.code, message: known[err.code] } });
+        return res.status(502).json({ error: { code: 'PAYMENT_ERROR', message: 'Could not start the payment. Try again.' } });
+      }
+    }
+    // Payments off (testing) or a free test room: add the hour straight away.
+    const r = room.extend(60);
+    if (r.error) return res.status(409).json({ error: { code: r.error } });
+    if (rec) await store.updateRoom(room.id, { expiresAt: room.expiresAt, totalMinutes: room.totalMinutes });
+    live.emit(room.id, 'timer', room.timer());
+    res.json({ extended: true, timer: room.timer() });
+  });
+
+  // ---------- clean-up (ADR-006 retention) ----------
+
+  const keyOf = (url) => (url ? url.split('/').pop() : null);
+  async function sweep() {
+    const t = now();
+    const keep = new Set();
+    for (const room of live.rooms.values()) {
+      const done = room.expiredAt && t - room.expiredAt > UPLOAD_TTL_MS;
+      if (done) {
+        live.rooms.delete(room.id);
+        await store.updateRoom?.(room.id, { status: 'deleted' }).catch?.(() => {});
+        if (room.config.imageUrl) await storage.remove(keyOf(room.config.imageUrl)).catch(() => {});
+      } else if (room.config.imageUrl) keep.add(keyOf(room.config.imageUrl));
+    }
+    for (const [id, u] of uploads) {
+      if (t - u.at > UPLOAD_TTL_MS) {
+        uploads.delete(id);
+        if (!keep.has(u.key)) await storage.remove(u.key).catch(() => {});
+      }
+    }
+    if (payments?.retryRefunds) await payments.retryRefunds().catch(() => {});
+  }
+
+  return { router, goLive, uploads, hooks, applyExtension, sweep };
 }

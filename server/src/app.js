@@ -53,10 +53,19 @@ export function createServer({
 
   const storage = createLocalStorage(uploadDir);
   const store = createMemoryStore();
-  const payments = bachs ? createPaymentService({ bachs, store, publicUrl: publicUrl || '', log }) : null;
-  let creation; // set below; the socket layer asks it to load paid rooms
-  const rooms = attachRooms(io, { limits, loadRoom: (id) => creation.goLive(id) });
+  let creation; // set below; the socket layer and payments call into it
+  const payments = bachs
+    ? createPaymentService({ bachs, store, publicUrl: publicUrl || '', log, onExtended: (id, t) => creation.applyExtension(id, t) })
+    : null;
+  const rooms = attachRooms(io, {
+    limits,
+    loadRoom: (id) => creation.goLive(id),
+    hooks: { onTimerStart: (r) => creation.hooks.onTimerStart(r), onExpired: (r) => creation.hooks.onExpired(r) },
+  });
   creation = roomsApi({ storage, store, payments, live: rooms, publicUrl, allowTunnelOrigins, reconcileAfterMs });
+  // Delete old photos and finished rooms, retry pending refunds.
+  const cleanup = setInterval(() => creation.sweep().catch((e) => log.error?.('sweep', e)), 10 * 60 * 1000);
+  cleanup.unref?.();
 
   // The webhook must see the raw body, so it goes before any JSON parser.
   if (payments && webhookSecrets.length) app.use(bachsWebhookRouter({ secrets: webhookSecrets, service: payments, log }));
@@ -98,6 +107,7 @@ export function createServer({
       imageH: TEST_IMAGE.h,
       target,
       rotation: false, // rotation removed from the product (PD-6 changed 2026-11-29)
+      creatorId: typeof req.body?.playerId === 'string' ? req.body.playerId.slice(0, 64) : null,
     });
     res.json({ roomId: id, pieces: room.puzzle.count });
   });
@@ -108,7 +118,7 @@ export function createServer({
     for (const route of ['/r/:id', '/paid']) app.get(route, (_req, res) => res.sendFile(path.join(staticDir, 'index.html')));
   }
 
-  return { app, server, io, rooms, store, payments, creation };
+  return { app, server, io, rooms, store, payments, creation, close: () => clearInterval(cleanup) };
 }
 
 // Run directly: node src/app.js

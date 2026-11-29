@@ -5,6 +5,7 @@
 import { io } from 'socket.io-client';
 import { VoiceClient } from './voice.js';
 import { showLobby as showCreate, showPaid } from './create.js';
+import { pictureBlob, shareCardBlob, downloadBlob, shareOrDownload } from './finish.js';
 import {
   generatePuzzle,
   BoardState,
@@ -241,7 +242,9 @@ async function enterRoom(roomId) {
     void placed;
   }
 
+  let currentConfig = null;
   async function build(snap) {
+    currentConfig = snap.config;
     const puzzle = generatePuzzle(snap.config);
     state = new BoardState(puzzle);
     state.loadSnapshot(snap);
@@ -305,6 +308,110 @@ async function enterRoom(roomId) {
     renderer?.requestRender();
   }
 
+  // ----- timer, extension, end (PD-3, PD-11) -----
+  let timer = null;
+  let clockOffset = 0; // server time minus this phone's time
+  let completed = false;
+  const serverNow = () => Date.now() + clockOffset;
+  const fmt = (ms) => {
+    const s = Math.max(0, Math.round(ms / 1000));
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const sec = String(s % 60).padStart(2, '0');
+    return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`;
+  };
+  function setTimer(t, { announce = false } = {}) {
+    const added = timer && t.totalMinutes > timer.totalMinutes;
+    timer = t;
+    if (t.now) clockOffset = t.now - Date.now();
+    if (announce && added) toast('1 hour added', 2500);
+    if (t.expired) showEnd('expired');
+    renderClock();
+  }
+  function renderClock() {
+    const el = $('clock');
+    if (!timer) return void (el.hidden = true);
+    el.hidden = false;
+    if (timer.expired) {
+      el.textContent = "Time's up";
+      el.className = 'clock low';
+      $('extend-bar').hidden = true;
+      return;
+    }
+    if (!timer.startedAt) {
+      el.textContent = 'Clock starts when a friend joins';
+      el.className = 'clock';
+      $('extend-bar').hidden = true;
+      return;
+    }
+    const left = timer.expiresAt - serverNow();
+    el.textContent = `${fmt(left)} left`;
+    el.className = `clock${left < 10 * 60_000 ? ' low' : ''}`;
+    const canExtend = !completed && left < 10 * 60_000 && left > 0 && timer.totalMinutes + 60 <= timer.maxMinutes;
+    $('extend-bar').hidden = !canExtend;
+    if (canExtend) $('extend-text').textContent = `${Math.ceil(left / 60_000)} min left. Add an hour for ₦100?`;
+  }
+  setInterval(renderClock, 1000);
+
+  $('extend').onclick = async () => {
+    $('extend').disabled = true;
+    try {
+      const res = await fetch(`${SERVER}/api/rooms/${roomId}/extensions`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ returnOrigin: location.origin }),
+      });
+      const j = await res.json();
+      if (!res.ok) throw new Error(j.error?.message || j.error?.code);
+      if (j.checkoutUrl) location.href = j.checkoutUrl; // back to this room afterwards (?ext=1)
+      else toast('1 hour added', 2500);
+    } catch (err) {
+      toast(err.message || 'Could not add time', 3000);
+    } finally {
+      $('extend').disabled = false;
+    }
+  };
+
+  // Back from paying for an extension: ask our server (which asks Bachs) until it lands.
+  if (new URLSearchParams(location.search).get('ext')) {
+    history.replaceState(null, '', location.pathname);
+    toast('Confirming your extra hour…', 3000);
+    (async () => {
+      for (let i = 0; i < 60; i++) {
+        const j = await fetch(`${SERVER}/api/rooms/${roomId}`).then((r) => r.json()).catch(() => null);
+        if (j?.timer && timer && j.timer.totalMinutes > timer.totalMinutes) return setTimer(j.timer, { announce: true });
+        await new Promise((r) => setTimeout(r, 2000));
+      }
+    })();
+  }
+
+  let endShown = null;
+  async function showEnd(kind) {
+    if (!state || endShown === kind) return;
+    endShown = kind;
+    completed ||= kind === 'completed';
+    input?.cancelDrag();
+    const names = [...players.values()].map((p) => p.name);
+    const minutes = timer?.startedAt ? Math.max(1, Math.round((serverNow() - timer.startedAt) / 60000)) : null;
+    $('end-title').textContent = kind === 'completed' ? 'You did it!' : "Time's up";
+    $('end-sub').textContent =
+      kind === 'completed'
+        ? `${state.puzzle.count} pieces${minutes ? ` in ${minutes} min` : ''} · ${names.join(', ')}`
+        : 'The room has ended. Here is your picture to keep.';
+    $('share-card').hidden = kind !== 'completed';
+    $('end').hidden = false;
+    const config = currentConfig;
+    const crop = state.puzzle.crop;
+    const blob = await pictureBlob(config, crop, proceduralImage);
+    $('end-img').src = URL.createObjectURL(blob);
+    $('download').onclick = () => downloadBlob(blob, 'jigsaw.jpg');
+    $('share-card').onclick = async () => {
+      const card = await shareCardBlob({ config, crop, pieces: state.puzzle.count, minutes: minutes || 1, names, fallback: proceduralImage });
+      await shareOrDownload(card, 'we-finished.png', 'We finished our jigsaw!');
+    };
+  }
+  $('end-close').onclick = () => ($('end').hidden = true);
+
   // ----- server events -----
 
   socket.on('connect', () => setStatus('on'));
@@ -338,7 +445,8 @@ async function enterRoom(roomId) {
     local.seq = snap.seq;
     refreshTints();
     updateProgress();
-    if (snap.completed) toast('Puzzle complete!');
+    if (snap.timer) setTimer(snap.timer);
+    if (snap.completed) showEnd('completed');
   });
 
   const authoritative = (type) => (p) => {
@@ -365,8 +473,10 @@ async function enterRoom(roomId) {
   socket.on('merged', authoritative('merged'));
   socket.on('room:completed', (p) => {
     if (state) checkSeq(local, p.seq);
-    toast(`Puzzle complete! ${Math.round(p.durationMs / 60000)} min together`, 6000);
+    showEnd('completed');
   });
+  socket.on('timer', (t) => setTimer(t, { announce: true }));
+  socket.on('room:expired', (t) => setTimer(t));
 
   socket.on('moved', (p) => {
     if (!state || (drag && drag.g === p.g) || !state.groups.has(p.g)) return;
@@ -425,4 +535,7 @@ const saveName = (n) => {
 const match = location.pathname.match(/^\/r\/([\w-]{6,40})$/);
 if (match) enterRoom(match[1]);
 else if (location.pathname === '/paid') showPaid();
-else showCreate({ toast, savedName, saveName });
+else {
+  playerId(); // make sure this phone has an id before creating (it becomes the room's creator)
+  showCreate({ toast, savedName, saveName });
+}

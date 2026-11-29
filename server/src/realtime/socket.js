@@ -23,13 +23,20 @@ function bucket(ratePerSec, burst = ratePerSec) {
 
 const isInt = (n) => Number.isInteger(n) && n >= 0 && n < 10000;
 
-export function attachRooms(io, { rooms = new Map(), log = console, limits = {}, loadRoom } = {}) {
+/**
+ * hooks.onTimerStart(room) / hooks.onExpired(room): keep the payments record in step.
+ */
+export function attachRooms(io, { rooms = new Map(), log = console, limits = {}, loadRoom, hooks = {} } = {}) {
   const moveRate = limits.movesPerSec ?? MOVE_LIMIT_PER_SEC;
   const actionRate = limits.actionsPerSec ?? ACTION_LIMIT_PER_SEC;
   // Free stuck locks.
   const sweep = setInterval(() => {
     for (const room of rooms.values()) {
       for (const g of room.expireLocks()) io.to(room.id).emit('released', { g });
+      if (room.tick()) {
+        io.to(room.id).emit('room:expired', room.timer());
+        Promise.resolve(hooks.onExpired?.(room)).catch((e) => log.error?.('onExpired', e));
+      }
     }
   }, 2000);
   sweep.unref?.();
@@ -49,8 +56,13 @@ export function attachRooms(io, { rooms = new Map(), log = console, limits = {},
       return socket.disconnect(true);
     }
     socket.join(room.id);
+    const started = room.maybeStart(playerId);
     socket.emit('snapshot', room.snapshot());
     socket.to(room.id).emit('player:joined', joined.player);
+    if (started) {
+      io.to(room.id).emit('timer', room.timer());
+      Promise.resolve(hooks.onTimerStart?.(room)).catch((e) => log.error?.('onTimerStart', e));
+    }
 
     room.sockets ||= new Map(); // playerId → socket id (latest connection)
     room.sockets.set(playerId, socket.id);
@@ -126,6 +138,11 @@ export function attachRooms(io, { rooms = new Map(), log = console, limits = {},
     });
   });
 
-  const api = { rooms, close: () => clearInterval(sweep), createRoom: (id, config) => rooms.set(id, new Room(id, config)).get(id) };
+  const api = {
+    rooms,
+    close: () => clearInterval(sweep),
+    createRoom: (id, config, opts) => rooms.set(id, new Room(id, config, opts)).get(id),
+    emit: (roomId, type, payload) => io.to(roomId).emit(type, payload),
+  };
   return api;
 }
