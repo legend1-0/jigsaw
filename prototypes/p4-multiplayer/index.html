@@ -27,8 +27,19 @@
         <div id="players"></div>
         <button id="invite">Invite</button>
       </header>
+      <section id="chat" hidden>
+        <ol id="messages" aria-live="polite"></ol>
+        <form id="chat-form" autocomplete="off">
+          <input id="chat-input" maxlength="300" placeholder="Message" enterkeyhint="send" />
+          <button class="primary" type="submit">Send</button>
+        </form>
+      </section>
       <footer id="bottom">
         <button id="fit">Fit</button>
+        <button id="chat-toggle">Chat <span id="unread" class="badge" hidden></span></button>
+        <button id="voice-join" class="primary">Join voice</button>
+        <button id="voice-mute" hidden>Mute</button>
+        <button id="voice-leave" hidden>Leave</button>
         <span id="progress" class="muted"></span>
       </footer>
       <div id="banner" hidden></div>

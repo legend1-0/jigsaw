@@ -200,3 +200,98 @@ test('random play by 3 players converges to the server state', async () => {
     await srv.stop();
   }
 });
+
+// ---------- chat and voice signalling ----------
+
+async function newRoom(srv, target = 50) {
+  const r = await fetch(`${srv.url}/api/dev/rooms`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ target }) });
+  return (await r.json()).roomId;
+}
+
+test('chat: broadcast, cleaned, kept for late joiners, rate limited', async () => {
+  const srv = await startServer();
+  const people = [];
+  try {
+    const roomId = await newRoom(srv);
+    const A = await player(srv.url, roomId, 'chat-a-000001').ready;
+    const B = await player(srv.url, roomId, 'chat-b-000002').ready;
+    people.push(A, B);
+    const got = B.once('chat');
+    A.socket.emit('chat', { text: '  hello\u0000 there  ' });
+    const msg = await got;
+    assert.equal(msg.text, 'hello there');
+    assert.equal(msg.from, 'chat-a-000001');
+    A.socket.emit('chat', { text: '   ' }); // empty: ignored
+    A.socket.emit('chat', { text: 'x'.repeat(1000) });
+    await settle();
+    const C = await player(srv.url, roomId, 'chat-c-000003').ready;
+    people.push(C);
+    const snap = srv.rooms.rooms.get(roomId).snapshot();
+    assert.equal(snap.chat[0].text, 'hello there');
+    assert.equal(snap.chat[1].text.length, 300);
+    // Flood: only the burst gets through.
+    let seen = 0;
+    B.socket.on('chat', () => seen++);
+    for (let i = 0; i < 20; i++) A.socket.emit('chat', { text: `spam ${i}` });
+    await settle(300);
+    assert.ok(seen <= 6, `saw ${seen}`);
+  } finally {
+    for (const p of people) p.socket.disconnect();
+    await srv.stop();
+  }
+});
+
+test('voice: peers list, signals only reach their target, leaving updates everyone', async () => {
+  const srv = await startServer();
+  const people = [];
+  try {
+    const roomId = await newRoom(srv);
+    const A = await player(srv.url, roomId, 'voice-a-00001').ready;
+    const B = await player(srv.url, roomId, 'voice-b-00002').ready;
+    const C = await player(srv.url, roomId, 'voice-c-00003').ready;
+    people.push(A, B, C);
+    let peers = A.once('voice:peers');
+    A.socket.emit('voice:join');
+    assert.deepEqual((await peers).map((p) => p.id), ['voice-a-00001']);
+    peers = A.once('voice:peers');
+    B.socket.emit('voice:join');
+    assert.deepEqual((await peers).map((p) => p.id).sort(), ['voice-a-00001', 'voice-b-00002']);
+
+    // A → B offer reaches B only.
+    let cGot = 0;
+    C.socket.on('voice:signal', () => cGot++);
+    const bGot = B.once('voice:signal');
+    A.socket.emit('voice:signal', { to: 'voice-b-00002', description: { type: 'offer', sdp: 'v=0 fake' } });
+    const sig = await bGot;
+    assert.equal(sig.from, 'voice-a-00001');
+    assert.equal(sig.description.type, 'offer');
+    // C is not in the call: signals to or from C are dropped.
+    A.socket.emit('voice:signal', { to: 'voice-c-00003', candidate: { candidate: 'x' } });
+    C.socket.emit('voice:signal', { to: 'voice-a-00001', candidate: { candidate: 'x' } });
+    // Bad payload dropped.
+    A.socket.emit('voice:signal', { to: 'voice-b-00002', description: { type: 'evil', sdp: 1 } });
+    await settle();
+    assert.equal(cGot, 0);
+
+    // Mute shows in the list; disconnect removes from the call.
+    peers = B.once('voice:peers');
+    A.socket.emit('voice:mute', { muted: true });
+    assert.equal((await peers).find((p) => p.id === 'voice-a-00001').muted, true);
+    peers = B.once('voice:peers');
+    A.socket.disconnect();
+    assert.deepEqual((await peers).map((p) => p.id), ['voice-b-00002']);
+  } finally {
+    for (const p of people) p.socket.disconnect();
+    await srv.stop();
+  }
+});
+
+test('ICE endpoint gives STUN by default', async () => {
+  const srv = await startServer();
+  try {
+    const { iceServers } = await (await fetch(`${srv.url}/api/ice`)).json();
+    assert.ok(iceServers[0].urls.some((u) => u.startsWith('stun:')));
+  } finally {
+    await srv.stop();
+  }
+});

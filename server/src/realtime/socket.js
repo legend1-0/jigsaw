@@ -50,6 +50,10 @@ export function attachRooms(io, { rooms = new Map(), log = console, limits = {} 
     socket.emit('snapshot', room.snapshot());
     socket.to(room.id).emit('player:joined', joined.player);
 
+    room.sockets ||= new Map(); // playerId → socket id (latest connection)
+    room.sockets.set(playerId, socket.id);
+    const chatOk = bucket(limits.chatPerSec ?? 1, 5);
+    const signalOk = bucket(limits.signalsPerSec ?? 40, 80);
     const moveOk = bucket(moveRate, moveRate * 1.5);
     const actionOk = bucket(actionRate, actionRate * 1.5);
     const broadcast = (events) => {
@@ -86,12 +90,44 @@ export function attachRooms(io, { rooms = new Map(), log = console, limits = {} 
       broadcast(res.events);
     });
 
+    socket.on('chat', (msg) => {
+      if (!chatOk()) return socket.emit('chat:slow');
+      const out = room.addChat(playerId, msg?.text);
+      if (out) io.to(room.id).emit('chat', out);
+    });
+
+    // Voice: audio goes phone to phone (ADR-005). The server keeps the list of
+    // who is in the call and forwards WebRTC offers/answers/ICE candidates.
+    const sendPeers = () => io.to(room.id).emit('voice:peers', room.voicePeers());
+    socket.on('voice:join', () => {
+      if (actionOk() && room.voiceJoin(playerId)) sendPeers();
+    });
+    socket.on('voice:leave', () => {
+      if (room.voiceLeave(playerId)) sendPeers();
+    });
+    socket.on('voice:mute', (msg) => {
+      if (actionOk() && room.voiceMute(playerId, msg?.muted)) sendPeers();
+    });
+    socket.on('voice:signal', (msg) => {
+      if (!signalOk() || typeof msg?.to !== 'string' || !room.voice.has(playerId) || !room.voice.has(msg.to)) return;
+      const kind = msg.description?.type;
+      const ok = (kind === 'offer' || kind === 'answer') ? typeof msg.description.sdp === 'string' && msg.description.sdp.length < 12000 : msg.candidate !== undefined;
+      if (!ok) return;
+      const target = room.sockets.get(msg.to);
+      if (target) io.to(target).emit('voice:signal', { from: playerId, description: msg.description, candidate: msg.candidate });
+    });
+
     socket.on('resync', () => {
       if (actionOk()) socket.emit('snapshot', room.snapshot());
     });
 
     socket.on('disconnect', () => {
+      // A newer connection from the same player may already have replaced this one.
+      if (room.sockets.get(playerId) !== socket.id) return;
+      room.sockets.delete(playerId);
+      const wasInVoice = room.voice.has(playerId);
       for (const g of room.disconnect(playerId)) io.to(room.id).emit('released', { g });
+      if (wasInVoice) sendPeers();
       io.to(room.id).emit('player:left', { id: playerId });
     });
   });

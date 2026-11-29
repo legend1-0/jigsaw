@@ -36,6 +36,18 @@ export function createServer({ staticDir, corsOrigin, limits } = {}) {
     });
   }
 
+  // ICE servers for voice. STUN is free; a TURN relay (needed behind strict
+  // mobile NATs, ADR-005) is added via ICE_SERVERS_JSON once we have one,
+  // e.g. Cloudflare TURN or Metered. Short-lived TURN credentials come in M5.
+  const defaultIce = [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }];
+  app.get('/api/ice', (_req, res) => {
+    let extra = [];
+    try {
+      extra = process.env.ICE_SERVERS_JSON ? JSON.parse(process.env.ICE_SERVERS_JSON) : [];
+    } catch {}
+    res.json({ iceServers: [...defaultIce, ...extra] });
+  });
+
   app.get('/health', (_req, res) => res.json({ ok: true, rooms: rooms.rooms.size }));
 
   // DEV ONLY: create a free room. Replaced by paid room creation (ADR-007) in M4.

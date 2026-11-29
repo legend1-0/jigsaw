@@ -8,6 +8,8 @@ import { mulberry32 } from '../../../packages/engine/src/rng.js';
 
 export const MAX_PLAYERS = 4; // PD-1
 export const LOCK_TIMEOUT_MS = 8000;
+export const CHAT_MAX = 300;
+const CHAT_KEEP = 100;
 const COLORS = ['#e4572e', '#2e86ab', '#3bb273', '#9d4edd'];
 
 const r1 = (n) => Math.round(n * 10) / 10;
@@ -33,6 +35,50 @@ export class Room {
     this.players = new Map();
     this.completedAt = null;
     this.createdAt = now();
+    /** Last chat messages, memory only (ADR-004: chat is never stored). */
+    this.chat = [];
+    this.chatSeq = 0;
+    /** Players currently in the voice call. */
+    this.voice = new Map(); // playerId → { muted }
+  }
+
+  // ---------- chat ----------
+
+  /** Returns the message to broadcast, or null if empty/invalid. */
+  addChat(playerId, text) {
+    const p = this.players.get(playerId);
+    const clean = String(text ?? '')
+      .replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '')
+      .trim()
+      .slice(0, CHAT_MAX);
+    if (!p || !clean) return null;
+    const msg = { id: ++this.chatSeq, from: playerId, text: clean, ts: this.now() };
+    this.chat.push(msg);
+    if (this.chat.length > CHAT_KEEP) this.chat.shift();
+    return msg;
+  }
+
+  // ---------- voice (the server only relays signalling; audio is phone to phone) ----------
+
+  voiceJoin(playerId) {
+    if (!this.players.has(playerId)) return false;
+    this.voice.set(playerId, { muted: false });
+    return true;
+  }
+
+  voiceLeave(playerId) {
+    return this.voice.delete(playerId);
+  }
+
+  voiceMute(playerId, muted) {
+    const v = this.voice.get(playerId);
+    if (!v) return false;
+    v.muted = !!muted;
+    return true;
+  }
+
+  voicePeers() {
+    return [...this.voice].map(([id, v]) => ({ id, muted: v.muted }));
   }
 
   // ---------- players ----------
@@ -55,6 +101,7 @@ export class Room {
   disconnect(playerId) {
     const p = this.players.get(playerId);
     if (p) p.connected = false;
+    this.voice.delete(playerId);
     return this.releaseLocksOf(playerId);
   }
 
@@ -90,6 +137,8 @@ export class Room {
       locks: [...this.locks].map(([gid, l]) => [gid, l.playerId]),
       players: [...this.players.values()],
       completed: !!this.completedAt,
+      chat: this.chat,
+      voice: this.voicePeers(),
     };
   }
 

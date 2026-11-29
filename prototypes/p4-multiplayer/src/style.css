@@ -9,6 +9,8 @@
   --danger: #c0392b;
 }
 * { box-sizing: border-box; }
+/* `hidden` must win over display rules below. */
+[hidden] { display: none !important; }
 html, body {
   margin: 0;
   height: 100%;
@@ -93,3 +95,29 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
   text-align: center;
   z-index: 10;
 }
+
+#bottom { flex-wrap: wrap; row-gap: 4px; }
+#progress { margin-left: auto; font-size: 12px; white-space: nowrap; }
+.badge { display: inline-block; min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--danger); color: #fff; font-size: 12px; line-height: 18px; text-align: center; }
+#voice-leave { color: var(--danger); }
+.chip .mic { font-size: 12px; }
+.chip .mic.muted { opacity: 0.5; text-decoration: line-through; }
+
+#chat {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: var(--bar-h, 64px);
+  height: min(45dvh, 360px);
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+  box-shadow: 0 -6px 20px rgba(0, 0, 0, 0.06);
+}
+#messages { flex: 1; overflow-y: auto; margin: 0; padding: 10px 12px; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+#messages li { max-width: 80%; padding: 6px 10px; border-radius: 12px; background: var(--bg); align-self: flex-start; word-break: break-word; user-select: text; -webkit-user-select: text; }
+#messages li.mine { align-self: flex-end; background: #dceefa; }
+#messages li b { display: block; font-size: 12px; }
+#chat-form { display: flex; gap: 8px; padding: 8px 10px; border-top: 1px solid var(--line); }
+#chat-input { flex: 1; min-width: 0; font-size: 16px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }

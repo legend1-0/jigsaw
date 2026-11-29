@@ -3,6 +3,7 @@
 // drag and rotation, and applies the server's events (ADR-003).
 
 import { io } from 'socket.io-client';
+import { VoiceClient } from './voice.js';
 import {
   generatePuzzle,
   BoardState,
@@ -140,6 +141,72 @@ async function enterRoom(roomId) {
   // the network and host allow it. Works on hosts or carriers that block WebSockets.
   const socket = io(SERVER, { auth: { roomId, playerId: me, name } });
 
+  // Keep the chat panel sitting exactly on top of the bottom bar, whatever its height.
+  new ResizeObserver(() => $('room').style.setProperty('--bar-h', `${$('bottom').offsetHeight}px`)).observe($('bottom'));
+
+  // ----- chat -----
+  let unread = 0;
+  const chatOpen = () => !$('chat').hidden;
+  function addMessage(m) {
+    const li = document.createElement('li');
+    const p = players.get(m.from);
+    if (m.from === me) li.className = 'mine';
+    const who = document.createElement('b');
+    who.textContent = m.from === me ? 'You' : p?.name || 'Someone';
+    who.style.color = p?.color || 'inherit';
+    li.append(who, document.createTextNode(m.text));
+    $('messages').append(li);
+    while ($('messages').children.length > 100) $('messages').firstChild.remove();
+    $('messages').scrollTop = $('messages').scrollHeight;
+    if (!chatOpen() && m.from !== me) {
+      unread++;
+      $('unread').textContent = String(unread);
+      $('unread').hidden = false;
+    }
+  }
+  $('chat-toggle').onclick = () => {
+    $('chat').hidden = !$('chat').hidden;
+    if (chatOpen()) {
+      unread = 0;
+      $('unread').hidden = true;
+      $('messages').scrollTop = $('messages').scrollHeight;
+    }
+  };
+  $('chat-form').onsubmit = (e) => {
+    e.preventDefault();
+    const text = $('chat-input').value.trim();
+    if (!text) return;
+    socket.emit('chat', { text });
+    $('chat-input').value = '';
+  };
+
+  // ----- voice -----
+  const voice = new VoiceClient({ socket, me, onChange: () => updateVoiceUi() });
+  function updateVoiceUi() {
+    $('voice-join').hidden = voice.inCall;
+    $('voice-mute').hidden = !voice.inCall;
+    $('voice-leave').hidden = !voice.inCall;
+    $('voice-mute').textContent = voice.muted ? 'Unmute' : 'Mute';
+    if (voice.lastError) {
+      toast(voice.lastError, 4000);
+      voice.lastError = null;
+    }
+    renderPlayers();
+  }
+  $('voice-join').onclick = async () => {
+    $('voice-join').disabled = true;
+    try {
+      await voice.join();
+    } catch (err) {
+      const denied = err?.name === 'NotAllowedError';
+      toast(denied ? 'Microphone blocked. Allow it in the browser settings.' : err.message || 'Could not start voice', 4000);
+    } finally {
+      $('voice-join').disabled = false;
+    }
+  };
+  $('voice-mute').onclick = () => voice.setMuted(!voice.muted);
+  $('voice-leave').onclick = () => voice.leave();
+
   const setStatus = (s) => {
     $('status').className = `dot ${s}`;
     $('banner').hidden = s !== 'off';
@@ -154,6 +221,15 @@ async function enterRoom(roomId) {
       const dot = document.createElement('i');
       dot.style.background = p.color;
       chip.append(dot, document.createTextNode(p.id === me ? `${p.name} (you)` : p.name));
+      const v = voice?.peers.find((x) => x.id === p.id);
+      if (v) {
+        const mic = document.createElement('span');
+        const state = p.id === me ? 'connected' : voice.linkState(p.id);
+        mic.className = `mic${v.muted ? ' muted' : ''}`;
+        mic.textContent = v.muted ? 'mic off' : state === 'connected' || !voice.inCall ? 'mic' : '…';
+        mic.title = v.muted ? 'muted' : `voice: ${state || 'in call'}`;
+        chip.append(mic);
+      }
       $('players').append(chip);
     }
   }
@@ -169,7 +245,7 @@ async function enterRoom(roomId) {
     if (!state) return;
     const total = state.puzzle.count;
     const placed = total - state.groups.size + 1;
-    $('progress').textContent = state.isComplete() ? 'Complete!' : `${state.groups.size} groups left · ${total} pieces`;
+    $('progress').textContent = state.isComplete() ? 'Complete!' : `${total - state.groups.size}/${total - 1} joins`;
     void placed;
   }
 
@@ -257,6 +333,8 @@ async function enterRoom(roomId) {
     for (const p of snap.players) players.set(p.id, p);
     locks.clear();
     for (const [g, by] of snap.locks) locks.set(g, by);
+    voice.peers = snap.voice || [];
+    if (!state) for (const m of snap.chat || []) addMessage(m);
     renderPlayers();
     if (!state) {
       building ||= build(snap);
@@ -320,6 +398,8 @@ async function enterRoom(roomId) {
     }
   });
   socket.on('resync-needed', () => socket.emit('resync'));
+  socket.on('chat', (m) => addMessage(m));
+  socket.on('chat:slow', () => toast('Slow down a little', 1200));
   socket.on('player:joined', (p) => {
     players.set(p.id, p);
     renderPlayers();
@@ -343,7 +423,7 @@ async function enterRoom(roomId) {
     } catch {}
   };
 
-  window.__p4 = { get state() { return state; }, get renderer() { return renderer; }, socket, locks, local };
+  window.__p4 = { get state() { return state; }, get renderer() { return renderer; }, socket, locks, local, voice };
 }
 
 const match = location.pathname.match(/^\/r\/([\w-]{6,40})$/);
