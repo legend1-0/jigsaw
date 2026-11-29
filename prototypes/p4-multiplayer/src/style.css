@@ -121,3 +121,12 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 #messages li b { display: block; font-size: 12px; }
 #chat-form { display: flex; gap: 8px; padding: 8px 10px; border-top: 1px solid var(--line); }
 #chat-input { flex: 1; min-width: 0; font-size: 16px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+
+#paid { max-width: 420px; margin: 0 auto; padding: max(40px, env(safe-area-inset-top)) 16px; }
+.file-button { display: flex !important; flex-direction: row !important; align-items: center; justify-content: center; min-height: 52px; border: 2px dashed var(--line); border-radius: 12px; background: var(--surface); font-weight: 600; cursor: pointer; }
+.file-button input { display: none; }
+#setup { display: flex; flex-direction: column; gap: 12px; }
+.preview-wrap { width: 100%; border-radius: 10px; overflow: hidden; background: var(--surface); border: 1px solid var(--line); }
+#preview { display: block; width: 100%; }
+button.link { background: none; border: 0; color: var(--accent); padding: 4px 0; min-height: 0; text-align: left; text-decoration: underline; }
+#create:disabled { opacity: 0.7; }

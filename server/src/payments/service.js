@@ -19,7 +19,7 @@ import { creationPrice, EXTENSION_PRICE, MAX_ROOM_MINUTES } from './pricing.js';
 const SUCCESS_TYPES = new Set(['collection.succeeded', 'checkout.completed']);
 
 export function createPaymentService({ bachs, store, publicUrl, log = console, now = () => Date.now() }) {
-  async function startCheckout(room, kind, amount) {
+  async function startCheckout(room, kind, amount, base = publicUrl) {
     const payment = await store.createPayment({
       id: crypto.randomUUID(),
       roomId: room.id,
@@ -35,8 +35,8 @@ export function createPaymentService({ bachs, store, publicUrl, log = console, n
         currency: 'NGN',
         reference: payment.id,
         metadata: { room_id: room.id, payment_id: payment.id, kind },
-        successUrl: `${publicUrl}/paid?room=${room.id}`,
-        cancelUrl: `${publicUrl}/?room=${room.id}`,
+        successUrl: `${base}/paid?room=${room.id}`,
+        cancelUrl: `${base}/?cancelled=${room.id}`,
         expiresInMinutes: 30,
         idempotencyKey: payment.id,
       });
@@ -148,14 +148,15 @@ export function createPaymentService({ bachs, store, publicUrl, log = console, n
   }
 
   return {
-    async startCreation(room) {
+    /** @param {{returnBase?: string}} [opts] where Bachs sends the buyer back to */
+    async startCreation(room, { returnBase } = {}) {
       // Reuse an open checkout for this room instead of making a second one,
       // so tapping Pay twice (or two tabs) does not lead to paying twice.
       const existing = (await store.listPaymentsForRoom(room.id)).find(
         (p) => p.kind === 'creation' && p.status === 'pending' && p.checkoutUrl && now() - p.createdAt < 25 * 60_000,
       );
       if (existing) return { paymentId: existing.id, checkoutUrl: existing.checkoutUrl, checkoutId: existing.checkoutId, reused: true };
-      return startCheckout(room, 'creation', creationPrice(room.tier));
+      return startCheckout(room, 'creation', creationPrice(room.tier), returnBase);
     },
 
     /** Sweep job: retry refunds that could not be funded yet. */
@@ -165,11 +166,11 @@ export function createPaymentService({ bachs, store, publicUrl, log = console, n
       return due.length;
     },
 
-    async startExtension(room) {
+    async startExtension(room, { returnBase } = {}) {
       if (room.status !== 'active' || room.expiresAt <= now()) throw Object.assign(new Error('room not running'), { code: 'ROOM_EXPIRED' });
       if (room.totalMinutes + 60 > MAX_ROOM_MINUTES) throw Object.assign(new Error('6 hour limit'), { code: 'ROOM_AT_LIMIT' });
       if (room.expiresAt - now() > 10 * 60 * 1000) throw Object.assign(new Error('too early'), { code: 'EXTENSION_TOO_EARLY' });
-      return startCheckout(room, 'extension', EXTENSION_PRICE);
+      return startCheckout(room, 'extension', EXTENSION_PRICE, returnBase);
     },
 
     /** Handle a verified webhook event. Returns a short outcome string for logs/tests. */

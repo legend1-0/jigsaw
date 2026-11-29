@@ -23,7 +23,7 @@ function bucket(ratePerSec, burst = ratePerSec) {
 
 const isInt = (n) => Number.isInteger(n) && n >= 0 && n < 10000;
 
-export function attachRooms(io, { rooms = new Map(), log = console, limits = {} } = {}) {
+export function attachRooms(io, { rooms = new Map(), log = console, limits = {}, loadRoom } = {}) {
   const moveRate = limits.movesPerSec ?? MOVE_LIMIT_PER_SEC;
   const actionRate = limits.actionsPerSec ?? ACTION_LIMIT_PER_SEC;
   // Free stuck locks.
@@ -34,9 +34,11 @@ export function attachRooms(io, { rooms = new Map(), log = console, limits = {} 
   }, 2000);
   sweep.unref?.();
 
-  io.on('connection', (socket) => {
+  io.on('connection', async (socket) => {
     const { roomId, playerId, name } = socket.handshake.auth || {};
-    const room = typeof roomId === 'string' ? rooms.get(roomId) : null;
+    // A paid room may not be in memory yet (first join after payment): load it.
+    let room = typeof roomId === 'string' && roomId.length < 64 ? rooms.get(roomId) : null;
+    if (!room && loadRoom && typeof roomId === 'string' && roomId.length < 64) room = await loadRoom(roomId).catch(() => null);
     if (!room || typeof playerId !== 'string' || playerId.length < 8 || playerId.length > 64) {
       socket.emit('fatal', { code: room ? 'BAD_PLAYER' : 'ROOM_NOT_FOUND' });
       return socket.disconnect(true);
@@ -132,5 +134,6 @@ export function attachRooms(io, { rooms = new Map(), log = console, limits = {} 
     });
   });
 
-  return { rooms, close: () => clearInterval(sweep), createRoom: (id, config) => rooms.set(id, new Room(id, config)).get(id) };
+  const api = { rooms, close: () => clearInterval(sweep), createRoom: (id, config) => rooms.set(id, new Room(id, config)).get(id) };
+  return api;
 }

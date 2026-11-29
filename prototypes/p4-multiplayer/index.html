@@ -10,14 +10,25 @@
   <body>
     <section id="lobby" hidden>
       <h1>Jigsaw together</h1>
-      <p class="muted">Multiplayer test. The picture is generated; photo upload and payment come later.</p>
+      <p class="muted">Turn a photo into a puzzle and solve it with up to 3 friends.</p>
       <label>Your name <input id="name" maxlength="24" autocomplete="nickname" /></label>
-      <label>Pieces
-        <select id="count"><option>50</option><option selected>100</option><option>150</option><option>200</option><option>300</option><option>500</option></select>
-      </label>
-      <label class="row"><input type="checkbox" id="rotation" checked /> Pieces can be rotated</label>
-      <button id="create" class="primary">Create room</button>
+      <label class="file-button"><span id="photo-label">Choose a photo</span><input type="file" id="photo" accept="image/*" /></label>
+      <div id="setup" hidden>
+        <div class="preview-wrap"><canvas id="preview"></canvas></div>
+        <button id="reshape" type="button" class="link">Different piece shapes</button>
+        <label>Pieces <select id="count"></select></label>
+        <label class="row"><input type="checkbox" id="rotation" checked /> Pieces can be rotated</label>
+        <p id="summary" class="muted"></p>
+        <button id="create" class="primary">Create room</button>
+      </div>
       <p id="lobby-error" class="error"></p>
+      <button id="dev-room" type="button" class="link">No photo? Try a test room with a generated picture</button>
+    </section>
+
+    <section id="paid" hidden>
+      <h1>Almost there</h1>
+      <p id="paid-status">Confirming your payment with Bachs…</p>
+      <p class="muted">Your room opens as soon as the payment is confirmed.</p>
     </section>
 
     <section id="room" hidden>

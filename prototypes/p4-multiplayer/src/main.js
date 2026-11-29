@@ -4,6 +4,7 @@
 
 import { io } from 'socket.io-client';
 import { VoiceClient } from './voice.js';
+import { showLobby as showCreate, showPaid } from './create.js';
 import {
   generatePuzzle,
   BoardState,
@@ -59,34 +60,6 @@ function toast(text, ms = 2500) {
   toast.t = setTimeout(() => (el.hidden = true), ms);
 }
 
-// ---------- lobby ----------
-
-function showLobby() {
-  $('lobby').hidden = false;
-  $('name').value = savedName();
-  $('create').onclick = async () => {
-    const name = $('name').value.trim();
-    try {
-      localStorage.setItem('jigsaw.name', name);
-    } catch {}
-    $('create').disabled = true;
-    $('lobby-error').textContent = '';
-    try {
-      const res = await fetch(`${SERVER}/api/dev/rooms`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ target: Number($('count').value), rotation: $('rotation').checked }),
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error?.code || res.status);
-      location.href = `/r/${json.roomId}`;
-    } catch (err) {
-      $('lobby-error').textContent = `Could not create the room (${err.message}).`;
-      $('create').disabled = false;
-    }
-  };
-}
-
 // ---------- the picture (generated from the seed, same on every phone) ----------
 
 function proceduralImage(w, h, seed) {
@@ -110,6 +83,22 @@ function proceduralImage(w, h, seed) {
   ctx.font = `bold ${Math.round(h / 9)}px system-ui, sans-serif`;
   ctx.textAlign = 'center';
   ctx.fillText('TOGETHER', w / 2, h / 2);
+  return createImageBitmap(c);
+}
+
+/** The room's photo, at exactly the size the puzzle was cut for. */
+async function loadPhoto({ imageUrl, imageW, imageH }) {
+  const blob = await fetch(`${SERVER}${imageUrl}`).then((r) => {
+    if (!r.ok) throw new Error('photo missing');
+    return r.blob();
+  });
+  const bmp = await createImageBitmap(blob);
+  if (bmp.width === imageW && bmp.height === imageH) return bmp;
+  const c = document.createElement('canvas');
+  c.width = imageW;
+  c.height = imageH;
+  c.getContext('2d').drawImage(bmp, 0, 0, imageW, imageH);
+  bmp.close();
   return createImageBitmap(c);
 }
 
@@ -256,7 +245,7 @@ async function enterRoom(roomId) {
     const puzzle = generatePuzzle(snap.config);
     state = new BoardState(puzzle);
     state.loadSnapshot(snap);
-    const source = await proceduralImage(snap.config.imageW, snap.config.imageH, snap.config.seed);
+    const source = snap.config.imageUrl ? await loadPhoto(snap.config) : await proceduralImage(snap.config.imageW, snap.config.imageH, snap.config.seed);
     const spriteSet = await buildSprites(puzzle, source, { scale: chooseSpriteScale(puzzle, { budgetMB: lowMemory ? 32 : 48 }) });
     source.close();
     renderer = new Renderer(canvas, state, spriteSet, {
@@ -429,6 +418,12 @@ async function enterRoom(roomId) {
   window.__p4 = { get state() { return state; }, get renderer() { return renderer; }, socket, locks, local, voice };
 }
 
+const saveName = (n) => {
+  try {
+    localStorage.setItem('jigsaw.name', n);
+  } catch {}
+};
 const match = location.pathname.match(/^\/r\/([\w-]{6,40})$/);
 if (match) enterRoom(match[1]);
-else showLobby();
+else if (location.pathname === '/paid') showPaid();
+else showCreate({ toast, savedName, saveName });

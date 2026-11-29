@@ -53,3 +53,12 @@ cd server && npm install && npm start
 Then open http://localhost:3000 in two browser windows.
 
 On real phones, deploy to Render's free plan. The repo has a `render.yaml`: in Render choose **New → Blueprint**, pick this repo and branch, and deploy. The free plan sleeps after about 15 minutes idle, so the first visit takes up to a minute to wake it. Rooms live in memory, so they disappear on every restart or redeploy. That's fine for testing.
+
+## Creating a real puzzle (photo + Bachs payment)
+
+The P4 page now opens on the creation flow: choose a photo, preview the cut pattern, pay, and play.
+
+- **Payments on:** create `server/.env` (copy `server/.env.example`) and set `BACHS_API_KEY` to your **sandbox** key. Restart the server. It prints `payments ON`.
+- **Payments off:** leave the key empty, and rooms are free (`Create room (free test)`).
+- Use the `https://…trycloudflare.com` tunnel link, so Bachs can send you back to the app after paying. Bachs refuses localhost.
+- Photos are stored in `server/uploads/` for now (ADR-006 storage interface; R2 later).
