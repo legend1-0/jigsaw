@@ -136,3 +136,17 @@ test('snapshot round-trips and mergeInto mirrors snap', () => {
   assert.deepEqual(Array.from(b.pieceGroup), Array.from(a.pieceGroup));
   assert.equal(b.groups.size, a.groups.size);
 });
+
+test('smoother glides to the target, stops, and forgets merged groups', async () => {
+  const { Smoother } = await import('../src/smoothing.js');
+  const s = solvedState(50);
+  const sm = new Smoother(60);
+  sm.set(3, 100, 50);
+  let frames = 0;
+  while (sm.tick(s, 16.7)) frames++;
+  assert.deepEqual([s.groups.get(3).x, s.groups.get(3).y], [100, 50]);
+  assert.ok(frames > 5 && frames < 60, `frames ${frames}`);
+  sm.set(4, 10, 10);
+  s.groups.delete(4);
+  assert.equal(sm.tick(s, 16), false);
+});

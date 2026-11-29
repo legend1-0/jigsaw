@@ -13,11 +13,12 @@ import {
   mulberry32,
   applyEvent,
   checkSeq,
+  Smoother,
 } from '../../../packages/engine/src/index.js';
 
 const $ = (id) => document.getElementById(id);
 const SERVER = import.meta.env.VITE_SERVER_URL || ''; // same origin by default
-const MOVE_HZ = 12;
+const MOVE_HZ = 15;
 const lowMemory = (navigator.deviceMemory || 4) <= 2;
 
 // ---------- identity (no accounts: a random id kept on this phone) ----------
@@ -132,6 +133,8 @@ async function enterRoom(roomId) {
   let input = null;
   let building = null;
   let drag = null; // { g, start:{x,y,rot}, timer, lastSent }
+  const smoother = new Smoother(60);
+  let lastFrame = 0;
 
   // Default transports: start on HTTP long-polling, then upgrade to WebSocket when
   // the network and host allow it. Works on hosts or carriers that block WebSockets.
@@ -177,12 +180,22 @@ async function enterRoom(roomId) {
     const source = await proceduralImage(snap.config.imageW, snap.config.imageH, snap.config.seed);
     const spriteSet = await buildSprites(puzzle, source, { scale: chooseSpriteScale(puzzle, { budgetMB: lowMemory ? 32 : 48 }) });
     source.close();
-    renderer = new Renderer(canvas, state, spriteSet);
+    renderer = new Renderer(canvas, state, spriteSet, {
+      // Glide other players' pieces between their position updates.
+      beforeDraw: (t) => {
+        const dt = lastFrame ? t - lastFrame : 16;
+        lastFrame = t;
+        const more = smoother.tick(state, dt);
+        if (!more) lastFrame = 0;
+        return more;
+      },
+    });
     input = new InputController(canvas, renderer, state, {
       rotation: snap.config.rotation,
       localSnap: false,
       canGrab: (g) => !locks.has(g) || locks.get(g) === me,
       onDragStart: (g) => {
+        smoother.cancel(g);
         const grp = state.groups.get(g);
         drag = { g, start: { x: grp.x, y: grp.y, rot: grp.rot }, lastSent: null };
         socket.emit('grab', { g });
@@ -250,6 +263,7 @@ async function enterRoom(roomId) {
       await building;
     } else {
       abortDrag();
+      smoother.targets.clear();
       state.loadSnapshot(snap);
     }
     local.seq = snap.seq;
@@ -265,7 +279,14 @@ async function enterRoom(roomId) {
     if (r === 'stale') return;
     // If the server moved the group I'm dragging (shouldn't happen), stop my drag.
     if (drag && (p.g === drag.g || p.into === drag.g || p.from?.includes(drag.g))) abortDrag();
-    applyEvent(state, type, p);
+    if (type === 'placed' && state.groups.get(p.g)?.rot === p.rot) {
+      smoother.set(p.g, p.x, p.y); // glide into the final spot
+      state.bringToFront(p.g);
+    } else {
+      smoother.cancel(p.g ?? p.into);
+      for (const f of p.from || []) smoother.cancel(f);
+      applyEvent(state, type, p);
+    }
     if (type === 'merged') for (const f of p.from) locks.delete(f);
     renderer.requestRender();
     updateProgress();
@@ -279,8 +300,8 @@ async function enterRoom(roomId) {
   });
 
   socket.on('moved', (p) => {
-    if (!state || (drag && drag.g === p.g)) return;
-    applyEvent(state, 'moved', p);
+    if (!state || (drag && drag.g === p.g) || !state.groups.has(p.g)) return;
+    smoother.set(p.g, p.x, p.y);
     renderer.requestRender();
   });
   socket.on('grabbed', ({ g, by }) => {

@@ -15,7 +15,7 @@ export class Renderer {
   /**
    * @param {{sprites: ImageBitmap[], small?: ImageBitmap[], scale: number, smallScale?: number}} spriteSet
    */
-  constructor(canvas, state, spriteSet, { background = '#f4f2ee', outline = 'rgba(0,0,0,0.22)', onFrame } = {}) {
+  constructor(canvas, state, spriteSet, { background = '#f4f2ee', outline = 'rgba(0,0,0,0.22)', onFrame, beforeDraw } = {}) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d', { alpha: false });
     this.state = state;
@@ -27,6 +27,8 @@ export class Renderer {
     /** Group id → colour: outline groups held by other players. */
     this.tints = new Map();
     this.onFrame = onFrame;
+    /** Called each frame before drawing with (t); return true to keep animating. */
+    this.beforeDraw = beforeDraw;
     this.view = { scale: 1, ox: 0, oy: 0 };
     this.dpr = pickPixelRatio();
     this.width = 0;
@@ -138,9 +140,11 @@ export class Renderer {
     this.pending = true;
     requestAnimationFrame((t) => {
       this.pending = false;
+      const more = this.beforeDraw?.(t);
       const start = performance.now();
       this.draw();
       this.onFrame?.(t, performance.now() - start);
+      if (more) this.requestRender();
     });
   }
 
