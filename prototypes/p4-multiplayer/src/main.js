@@ -197,6 +197,9 @@ async function enterRoom(roomId) {
     $('voice-join').disabled = true;
     try {
       await voice.join();
+      // Two phones in one room feed each other's speakers back into the mic.
+      // Each phone cancels its own speaker, not the other phone's.
+      toast('In the same room as another player? Use earphones to avoid echo.', 4500);
     } catch (err) {
       const denied = err?.name === 'NotAllowedError';
       toast(denied ? 'Microphone blocked. Allow it in the browser settings.' : err.message || 'Could not start voice', 4000);

@@ -137,3 +137,8 @@ The user's own Android phone: 4 GB RAM, 8 cores, DPR 2. A photo of 1004×576.
   - **Sharper sprites:** they're rendered up to 4× (about 200 device px per cell), within a 48 MB budget (32 MB on 2 GB phones).
   - **Resolution limit:** a piece must cover at least 48 source px. A 1004×576 photo offers at most 200 pieces. This will also be enforced on the create screen.
 - **Next UX step (proposed, M1):** a piece tray. Loose pieces sit in a scrollable strip at the bottom, always at grab size, while the board zooms on its own.
+
+## P2 voice: first real test (user, 2026-11-29)
+
+- Two phones on **different networks** connected phone to phone using **STUN only (no TURN)**. Audio worked both ways. P2P works for at least this pair of networks, so TURN is a fallback rather than a must-have for launch. Still measure across MTN, Airtel and Glo with more people.
+- **Echo** was heard with both phones in the same place. Expected: each phone's echo canceller removes its own speaker, not a second phone's speaker nearby. Fix: earphones, or separate rooms (normal use: friends in different places). The UI now shows an earphones tip on joining voice. Re-test with the phones apart to rule out a real echo bug.
