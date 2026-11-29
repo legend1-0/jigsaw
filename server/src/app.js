@@ -124,7 +124,7 @@ export function createServer({
 // Run directly: node src/app.js
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const envReport = loadEnvFile(path.resolve(here, '../.env'));
-  const staticDir = process.env.STATIC_DIR || path.resolve(here, '../../prototypes/p4-multiplayer/dist');
+  const staticDir = process.env.STATIC_DIR || path.resolve(here, '../../apps/web/dist');
   const key = (process.env.BACHS_API_KEY || '').trim();
   const keyProblem = explainBachsKey(envReport, key);
   const bachs = key && !keyProblem ? createBachsClient({ apiKey: key, baseUrl: process.env.BACHS_BASE_URL || BACHS_SANDBOX_URL }) : null;

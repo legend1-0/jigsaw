@@ -13,6 +13,7 @@ A collaborative multiplayer jigsaw puzzle PWA. Upload a photo, pay per puzzle, a
 | `prototypes/p1-render/` | P1 throwaway test page: can a cheap phone draw, drag and snap 500 pieces smoothly? |
 | `server/` | Node server: Bachs payments (`src/payments/`) and the realtime room server (`src/realtime/`, Socket.IO). `npm test` runs all server tests. |
 | `prototypes/p4-multiplayer/` | Multiplayer test page: create a room, share the link, solve together (up to 4 phones). |
+| **`apps/web/`** | **The real app (React + Vite, JavaScript):** 4-step create experience, character maker, live room, voice, chat, finish screen. Design in `docs/DESIGN.md`. The server serves its build. |
 
 ## Run
 
@@ -62,3 +63,19 @@ The P4 page now opens on the creation flow: choose a photo, preview the cut patt
 - **Payments off:** leave the key empty, and rooms are free (`Create room (free test)`).
 - Use the `https://…trycloudflare.com` tunnel link, so Bachs can send you back to the app after paying. Bachs refuses localhost.
 - Photos are stored in `server/uploads/` for now (ADR-006 storage interface; R2 later).
+
+## Run the real app (apps/web)
+
+Build the app once (and after every `git pull`):
+
+```bash
+cd apps/web && npm ci && npm run build
+```
+
+Start the server. It serves the app from `apps/web/dist`:
+
+```bash
+cd server && npm ci && npm start
+```
+
+Open http://localhost:3000, or your tunnel link on phones. For live-reload development, run `npm run dev` in `apps/web` (port 5173, proxied to the server on 3000).

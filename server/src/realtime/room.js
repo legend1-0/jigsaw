@@ -14,7 +14,17 @@ export const UNSTARTED_TTL_MS = 24 * 60 * 60 * 1000; // paid but nobody ever joi
 export const includedMinutesFor = (target) => (target < 200 ? 60 : 120);
 export const CHAT_MAX = 300;
 const CHAT_KEEP = 100;
-const COLORS = ['#e4572e', '#2e86ab', '#3bb273', '#9d4edd'];
+// Player colours from the design system (never the coral accent).
+const COLORS = ['#0F9D94', '#5B5BD6', '#9C36B5', '#D39B00'];
+// Character parts a client may choose (anything else falls back to a default).
+export const SKINS = ['#F1C27D', '#C68642', '#8D5524', '#6B3E26', '#3D2314'];
+export const HAIRS = ['afro', 'lowcut', 'locs', 'braids', 'wrap'];
+function cleanAvatar(a) {
+  return {
+    skin: SKINS.includes(a?.skin) ? a.skin : SKINS[2],
+    hair: HAIRS.includes(a?.hair) ? a.hair : HAIRS[0],
+  };
+}
 
 const r1 = (n) => Math.round(n * 10) / 10;
 
@@ -46,6 +56,8 @@ export class Room {
     /** Last chat messages, memory only (ADR-004: chat is never stored). */
     this.chat = [];
     this.chatSeq = 0;
+    /** Pieces each player has joined to the picture (finish screen, friendly). */
+    this.contrib = new Map();
     /** Players currently in the voice call. */
     this.voice = new Map(); // playerId → { muted }
     // Timer (PD-3): starts when the first friend joins, not at payment.
@@ -153,16 +165,23 @@ export class Room {
 
   // ---------- players ----------
 
-  join(playerId, name) {
+  join(playerId, name, avatar) {
     let p = this.players.get(playerId);
     if (!p) {
       if (this.players.size >= MAX_PLAYERS) return { error: 'ROOM_FULL' };
       const used = new Set([...this.players.values()].map((x) => x.color));
-      p = { id: playerId, name: cleanName(name) || `Player ${this.players.size + 1}`, color: COLORS.find((c) => !used.has(c)) || COLORS[0], connected: true };
+      p = {
+        id: playerId,
+        name: cleanName(name) || `Player ${this.players.size + 1}`,
+        color: COLORS.find((c) => !used.has(c)) || COLORS[0],
+        avatar: cleanAvatar(avatar),
+        connected: true,
+      };
       this.players.set(playerId, p);
     } else {
       p.connected = true;
       if (name) p.name = cleanName(name) || p.name;
+      if (avatar) p.avatar = cleanAvatar(avatar);
     }
     return { player: p };
   }
@@ -210,6 +229,7 @@ export class Room {
       chat: this.chat,
       voice: this.voicePeers(),
       timer: this.timer(),
+      contrib: Object.fromEntries(this.contrib),
     };
   }
 
@@ -248,7 +268,7 @@ export class Room {
     if (this.expiredAt || !l || l.playerId !== playerId || !validNum(x) || !validNum(y)) return { denied: true };
     this.locks.delete(gid);
     this.state.setTransform(gid, x, y);
-    return this.afterChange(gid);
+    return this.afterChange(gid, false, playerId);
   }
 
   /** Quarter turn around a world point. Allowed on a free group or one you hold. */
@@ -257,21 +277,24 @@ export class Room {
     if (!this.state.groups.has(gid) || this.isLockedByOther(gid, playerId) || !validNum(px) || !validNum(py)) return { denied: true };
     this.state.bringToFront(gid);
     this.state.rotateGroup(gid, px, py);
-    return this.afterChange(gid, true);
+    return this.afterChange(gid, true, playerId);
   }
 
-  afterChange(gid, rotated = false) {
+  afterChange(gid, rotated = false, by = null) {
+    const movedPieces = this.state.groups.get(gid)?.pieces.length || 0;
     const res = this.state.snap(gid, (other) => this.locks.has(other));
     const g = this.state.groups.get(res.id);
     const events = [];
     if (res.merged.length) {
-      events.push(['merged', { seq: ++this.seq, into: res.id, from: res.merged, x: g.x, y: g.y, rot: g.rot }]);
+      // Credit whoever made the join with the pieces they brought.
+      if (by) this.contrib.set(by, (this.contrib.get(by) || 0) + movedPieces);
+      events.push(['merged', { seq: ++this.seq, into: res.id, from: res.merged, x: g.x, y: g.y, rot: g.rot, by }]);
     } else {
-      events.push([rotated ? 'rotated' : 'placed', { seq: ++this.seq, g: gid, x: g.x, y: g.y, rot: g.rot }]);
+      events.push([rotated ? 'rotated' : 'placed', { seq: ++this.seq, g: gid, x: g.x, y: g.y, rot: g.rot, by }]);
     }
     if (this.state.isComplete() && !this.completedAt) {
       this.completedAt = this.now();
-      events.push(['room:completed', { seq: ++this.seq, durationMs: this.completedAt - (this.startedAt || this.createdAt) }]);
+      events.push(['room:completed', { seq: ++this.seq, durationMs: this.completedAt - (this.startedAt || this.createdAt), contrib: Object.fromEntries(this.contrib) }]);
     }
     return { events };
   }

@@ -15,7 +15,7 @@ export class Renderer {
   /**
    * @param {{sprites: ImageBitmap[], small?: ImageBitmap[], scale: number, smallScale?: number}} spriteSet
    */
-  constructor(canvas, state, spriteSet, { background = '#f4f2ee', outline = 'rgba(0,0,0,0.22)', onFrame, beforeDraw } = {}) {
+  constructor(canvas, state, spriteSet, { background = '#E9ECF0', dots = '#D3D8DF', outline = 'rgba(20,22,28,0.18)', onFrame, beforeDraw } = {}) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d', { alpha: false });
     this.state = state;
@@ -26,6 +26,12 @@ export class Renderer {
     this.outline = outline;
     /** Group id → colour: outline groups held by other players. */
     this.tints = new Map();
+    /** Group id → name label drawn above it (who is holding it). */
+    this.tags = new Map();
+    /** Group id → {color, start}: a short glow after pieces join. */
+    this.flashes = new Map();
+    this.flashMs = 650;
+    this.dots = dots;
     this.onFrame = onFrame;
     /** Called each frame before drawing with (t); return true to keep animating. */
     this.beforeDraw = beforeDraw;
@@ -144,7 +150,7 @@ export class Renderer {
       const start = performance.now();
       this.draw();
       this.onFrame?.(t, performance.now() - start);
-      if (more) this.requestRender();
+      if (more || this.flashes.size) this.requestRender();
     });
   }
 
@@ -154,6 +160,17 @@ export class Renderer {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = this.background;
     ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+    // The game table: a faint dot grid that moves with the view.
+    if (this.dots) {
+      const step = 22 * dpr;
+      const ox = (((view.ox * dpr) % step) + step) % step;
+      const oy = (((view.oy * dpr) % step) + step) % step;
+      ctx.fillStyle = this.dots;
+      const r = 1.2 * dpr;
+      for (let y = oy; y < this.canvas.height; y += step) {
+        for (let x = ox; x < this.canvas.width; x += step) ctx.fillRect(x - r, y - r, r * 2, r * 2);
+      }
+    }
 
     // Faint outline of where the finished picture goes.
     ctx.setTransform(s, 0, 0, s, view.ox * dpr, view.oy * dpr);
@@ -184,6 +201,13 @@ export class Renderer {
       const cos = rot === 0 ? 1 : rot === 2 ? -1 : 0;
       const sin = rot === 1 ? 1 : rot === 3 ? -1 : 0;
       const tint = this.tints.get(gid);
+      const flash = this.flashes.get(gid);
+      let flashAlpha = 0;
+      if (flash) {
+        const t = (performance.now() - flash.start) / this.flashMs;
+        if (t >= 1) this.flashes.delete(gid);
+        else flashAlpha = 1 - t;
+      }
       const pieces = g.pieces;
       for (let k = 0; k < pieces.length; k++) {
         const p = pieces[k];
@@ -195,6 +219,15 @@ export class Renderer {
         if (wx < vx0 - reach || wx > vx1 + reach || wy < vy0 - reach || wy > vy1 + reach) continue;
         ctx.setTransform(s * cos, s * sin, -s * sin, s * cos, (view.ox + wx * view.scale) * dpr, (view.oy + wy * view.scale) * dpr);
         ctx.drawImage(images[p], -half, -half, size, size);
+        if (flashAlpha > 0) {
+          ctx.save();
+          ctx.translate(-half, -half);
+          ctx.globalAlpha = flashAlpha * 0.55;
+          ctx.lineWidth = 10 / view.scale;
+          ctx.strokeStyle = flash.color;
+          ctx.stroke(this.paths[p]);
+          ctx.restore();
+        }
         if (tint) {
           ctx.translate(-half, -half);
           ctx.lineWidth = 3 / view.scale;
@@ -205,6 +238,50 @@ export class Renderer {
       }
     }
     this.drawnPieces = drawn;
+    this.drawTags();
+  }
+
+  /** Name labels above groups other players are holding (screen space, crisp). */
+  drawTags() {
+    if (!this.tags.size) return;
+    const { ctx, dpr, state } = this;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.font = '700 12px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
+    ctx.textBaseline = 'middle';
+    for (const [gid, tag] of this.tags) {
+      const g = state.groups.get(gid);
+      if (!g) continue;
+      // Above the group's topmost piece.
+      let top = Infinity;
+      let x = 0;
+      for (const p of g.pieces) {
+        const [wx, wy] = state.pieceWorldCenter(p);
+        if (wy < top) {
+          top = wy;
+          x = wx;
+        }
+      }
+      const [sx, sy] = [x * this.view.scale + this.view.ox, top * this.view.scale + this.view.oy - (this.puzzle.cell / 2) * this.view.scale - 18];
+      const w = ctx.measureText(tag.text).width + 18;
+      ctx.fillStyle = tag.color;
+      ctx.beginPath();
+      ctx.roundRect(sx - w / 2, sy - 11, w, 22, 11);
+      ctx.fill();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.textAlign = 'center';
+      ctx.fillText(tag.text, sx, sy + 0.5);
+    }
+  }
+
+  /** Brief glow around a group in a player's colour (pieces just joined). */
+  flash(gid, color) {
+    this.flashes.set(gid, { color, start: performance.now() });
+    this.requestRender();
+  }
+
+  /** True while a glow is still fading (keeps frames coming). */
+  get animating() {
+    return this.flashes.size > 0;
   }
 
   /** Topmost group under a screen point (or nearest within slopPx), or -1. */

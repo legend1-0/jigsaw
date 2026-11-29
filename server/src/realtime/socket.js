@@ -42,7 +42,7 @@ export function attachRooms(io, { rooms = new Map(), log = console, limits = {},
   sweep.unref?.();
 
   io.on('connection', async (socket) => {
-    const { roomId, playerId, name } = socket.handshake.auth || {};
+    const { roomId, playerId, name, avatar } = socket.handshake.auth || {};
     // A paid room may not be in memory yet (first join after payment): load it.
     let room = typeof roomId === 'string' && roomId.length < 64 ? rooms.get(roomId) : null;
     if (!room && loadRoom && typeof roomId === 'string' && roomId.length < 64) room = await loadRoom(roomId).catch(() => null);
@@ -50,7 +50,7 @@ export function attachRooms(io, { rooms = new Map(), log = console, limits = {},
       socket.emit('fatal', { code: room ? 'BAD_PLAYER' : 'ROOM_NOT_FOUND' });
       return socket.disconnect(true);
     }
-    const joined = room.join(playerId, name);
+    const joined = room.join(playerId, name, avatar);
     if (joined.error) {
       socket.emit('fatal', { code: joined.error });
       return socket.disconnect(true);

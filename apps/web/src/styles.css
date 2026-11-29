@@ -1,0 +1,106 @@
+/* Design tokens: docs/DESIGN.md (coral #D63A26 + Sora, cool neutrals). */
+:root {
+  --accent: #d63a26;
+  --accent-edge: #a32a1a;
+  --accent-tint: #fce9e6;
+  --accent-soft: #f2b8ae;
+  --ink: #14161c;
+  --ink-muted: #5b6270;
+  --ink-faint: #8a919c;
+  --line: #e3e6eb;
+  --ground: #f4f5f7;
+  --surface: #ffffff;
+  --table: #e9ecf0;
+  --success: #12a150;
+
+  --font-display: 'Sora', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-body: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+
+  --r-card: 18px;
+  --r-button: 16px;
+  --r-control: 14px;
+  --e1: 0 1px 2px rgba(20, 22, 28, 0.06);
+  --e2: 0 4px 14px rgba(20, 22, 28, 0.08);
+  --e3: 0 12px 32px rgba(20, 22, 28, 0.14);
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body, #root { margin: 0; height: 100%; }
+body {
+  background: var(--ground);
+  color: var(--ink);
+  font: 16px/1.45 var(--font-body);
+  -webkit-tap-highlight-color: transparent;
+  -webkit-font-smoothing: antialiased;
+}
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+img { display: block; max-width: 100%; }
+h1, h2, h3 { font-family: var(--font-display); letter-spacing: -0.02em; margin: 0; }
+
+/* Screen shell for the create flow: one phone-width column. */
+.screen {
+  min-height: 100dvh;
+  max-width: 480px;
+  margin: 0 auto;
+  padding: calc(16px + var(--safe-top)) 20px calc(24px + var(--safe-bottom));
+  display: flex;
+  flex-direction: column;
+}
+.screen-title { font-weight: 800; font-size: 34px; line-height: 1.06; margin-top: 18px; }
+.hero-title { font-weight: 800; font-size: 40px; line-height: 1.04; letter-spacing: -0.03em; }
+.lede { margin: 12px 0 0; color: var(--ink-muted); font-size: 16px; max-width: 320px; }
+.label { font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-muted); }
+.grow { flex: 1; }
+.muted { color: var(--ink-muted); }
+
+/* Tactile buttons: a darker bottom edge that presses in like a key. */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 10px;
+  min-height: 48px; padding: 0 18px;
+  border-radius: var(--r-control); border: 1px solid var(--line);
+  background: var(--surface); color: var(--ink);
+  font-weight: 600; font-size: 16px; text-decoration: none;
+  box-shadow: 0 2px 0 var(--line);
+  transition: transform 120ms var(--ease), box-shadow 120ms var(--ease), background 160ms var(--ease);
+  user-select: none; -webkit-user-select: none;
+}
+.btn:active { transform: translateY(2px) scale(0.985); box-shadow: 0 0 0 var(--line); }
+.btn:disabled { opacity: 0.55; cursor: default; }
+.btn-primary {
+  min-height: 58px; border: 0; border-radius: var(--r-button);
+  background: var(--accent); color: #fff;
+  font-family: var(--font-display); font-weight: 700; font-size: 18px;
+  box-shadow: 0 3px 0 var(--accent-edge), 0 10px 22px rgba(214, 58, 38, 0.28);
+}
+.btn-primary:active { box-shadow: 0 0 0 var(--accent-edge), 0 4px 10px rgba(214, 58, 38, 0.24); }
+.btn-ghost { border-color: transparent; background: transparent; box-shadow: none; color: var(--accent); }
+.btn-icon { width: 44px; min-height: 44px; padding: 0; border-radius: var(--r-control); }
+.btn-block { width: 100%; }
+
+.card { background: var(--surface); border-radius: var(--r-card); box-shadow: var(--e2); }
+.error-text { color: var(--accent-edge); font-weight: 600; font-size: 14px; display: flex; gap: 8px; align-items: flex-start; }
+
+/* Step transitions in the create flow. */
+.step-enter { animation: stepIn 260ms var(--ease) both; }
+.step-back { animation: stepBack 260ms var(--ease) both; }
+@keyframes stepIn { from { opacity: 0; transform: translateX(28px); } to { opacity: 1; transform: none; } }
+@keyframes stepBack { from { opacity: 0; transform: translateX(-28px); } to { opacity: 1; transform: none; } }
+
+.toast {
+  position: fixed; left: 50%; top: calc(76px + var(--safe-top)); transform: translateX(-50%);
+  z-index: 50; display: flex; align-items: center; gap: 8px; max-width: calc(100vw - 32px);
+  background: var(--surface); border-radius: 999px; padding: 6px 14px 6px 6px;
+  box-shadow: var(--e3); font-size: 14px; font-weight: 600; white-space: nowrap;
+  animation: toastIn 240ms var(--ease) both;
+}
+.toast.plain { padding: 10px 16px; }
+@keyframes toastIn { from { opacity: 0; transform: translate(-50%, -8px) scale(0.96); } to { opacity: 1; transform: translate(-50%, 0); } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }
+}

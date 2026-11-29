@@ -6,7 +6,7 @@ services:
     name: jigsaw-realtime-test
     runtime: node
     plan: free
-    buildCommand: cd prototypes/p4-multiplayer && npm ci && npm run build && cd ../../server && npm ci --omit=dev
+    buildCommand: cd apps/web && npm ci && npm run build && cd ../../server && npm ci --omit=dev
     startCommand: node server/src/app.js
     healthCheckPath: /health
     envVars:

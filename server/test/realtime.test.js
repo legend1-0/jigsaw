@@ -293,3 +293,19 @@ test('ICE endpoint gives STUN by default', async () => {
     await srv.stop();
   }
 });
+
+test('characters are cleaned; merges record who did it and count their pieces', () => {
+  const room = new Room('r', config);
+  const { player } = room.join('aaaaaaaa1', 'Ada', { skin: '#3D2314', hair: 'locs', evil: '<script>' });
+  assert.deepEqual(player.avatar, { skin: '#3D2314', hair: 'locs' });
+  assert.deepEqual(room.join('bbbbbbbb2', 'B', { skin: 'red', hair: 'mohawk' }).player.avatar, { skin: '#8D5524', hair: 'afro' });
+  const s = room.state;
+  const a = s.pieceGroup[0];
+  const b = s.pieceGroup[1];
+  const ga = s.groups.get(a);
+  room.grab('aaaaaaaa1', b);
+  const ev = room.drop('aaaaaaaa1', b, ga.x, ga.y).events[0];
+  assert.equal(ev[0], 'merged');
+  assert.equal(ev[1].by, 'aaaaaaaa1');
+  assert.equal(room.snapshot().contrib.aaaaaaaa1, 1);
+});
