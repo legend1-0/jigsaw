@@ -63,7 +63,7 @@ async function photoImage(file) {
 async function build() {
   const myId = ++buildId;
   const target = Number($('count').value);
-  const rotation = $('rotation').checked;
+  const rotation = false; // removed from the product (PD-6 changed)
   if (current) {
     current.input.destroy();
     current.renderer.destroy();
@@ -256,7 +256,6 @@ async function benchmark() {
 // ---------- wiring ----------
 
 $('count').addEventListener('change', build);
-$('rotation').addEventListener('change', build);
 $('photo').addEventListener('change', (e) => {
   photoFile = e.target.files[0] || null;
   build();

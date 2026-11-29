@@ -148,7 +148,6 @@ export async function showLobby({ toast, savedName, saveName }) {
           uploadId: photo.uploaded.uploadId,
           tier: Number($('count').value),
           seed,
-          rotation: $('rotation').checked,
           returnOrigin: location.origin,
         }),
       });

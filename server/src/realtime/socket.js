@@ -84,14 +84,6 @@ export function attachRooms(io, { rooms = new Map(), log = console, limits = {},
       broadcast(res.events);
     });
 
-    socket.on('rotate', (msg) => {
-      if (!actionOk() || !isInt(msg?.g)) return;
-      const res = room.rotate(playerId, msg.g, msg.px, msg.py);
-      // Denied: the client predicted a rotation that did not happen, so correct it.
-      if (res.denied) return socket.emit('snapshot', room.snapshot());
-      broadcast(res.events);
-    });
-
     socket.on('chat', (msg) => {
       if (!chatOk()) return socket.emit('chat:slow');
       const out = room.addChat(playerId, msg?.text);

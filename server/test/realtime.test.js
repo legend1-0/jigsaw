@@ -7,7 +7,7 @@ import { BoardState } from '../../packages/engine/src/state.js';
 import { applyEvent, checkSeq } from '../../packages/engine/src/sync.js';
 import { mulberry32 } from '../../packages/engine/src/rng.js';
 
-const config = { seed: 77, imageW: 2048, imageH: 1536, target: 50, rotation: true };
+const config = { seed: 77, imageW: 2048, imageH: 1536, target: 50, rotation: false };
 
 // ---------- Room (no sockets) ----------
 
@@ -26,7 +26,7 @@ test('only one player can hold a group; disconnect and timeout free it', () => {
   room.join('bbbbbbbb2');
   assert.ok(room.grab('aaaaaaaa1', 3).granted);
   assert.equal(room.grab('bbbbbbbb2', 3).reason, 'LOCKED');
-  assert.ok(room.rotate('bbbbbbbb2', 3, 0, 0).denied, 'cannot rotate a group someone holds');
+  assert.ok(room.rotate('bbbbbbbb2', 3, 0, 0).denied, 'rotation is off');
   assert.equal(room.move('bbbbbbbb2', 3, 1, 1), null, 'cannot move it either');
   assert.deepEqual(room.disconnect('aaaaaaaa1'), [3]);
   assert.ok(room.grab('bbbbbbbb2', 3).granted);
@@ -173,9 +173,7 @@ test('random play by 3 players converges to the server state', async () => {
       const upright = [...room.state.groups.values()].filter((x) => x.rot === 0).map((x) => x.id);
       const ids = roll < 0.6 && upright.length ? upright : [...me.state.groups.keys()];
       const g = ids[Math.floor(rng() * ids.length)];
-      if (roll < 0.15) {
-        me.socket.emit('rotate', { g, px: rng() * 2000, py: rng() * 1500 });
-      } else {
+      {
         me.socket.emit('grab', { g });
         me.socket.emit('move', { g, x: rng() * 3000 - 500, y: rng() * 2000 - 500 });
         const sg = room.state.groups.get(g);

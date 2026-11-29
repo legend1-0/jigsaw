@@ -29,7 +29,7 @@ These are inputs, not ADRs yet. ADRs come in Stage 3.
   - No coming back after expiry.
 - PD-4 Preview before payment: yes.
 - PD-5 No accounts for create or join in V1. In-app "Snapchat-like" sharing is a nice-to-have, postponed to after V1 (confirmed 2026-11-27). V1 shares links via the native share sheet (WhatsApp). Anonymous device identity is designed so it can be upgraded to an account later.
-- PD-6 Piece rotation: yes. Recommended 90-degree steps (tap to rotate), not free rotation.
+- PD-6 Piece rotation: ~~yes~~ **REMOVED** (the user's decision, 2026-11-29). No rotation in the product: pieces are always upright, and tap does nothing. The engine keeps an unused internal rotation value, which is harmless.
 - PD-7 Voice: open mic (with a mute button).
 - PD-8 Max upload file size: yes. Recommended: resize on device before upload.
 - PD-9 PWA.

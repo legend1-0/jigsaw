@@ -1,6 +1,6 @@
 // P4: play the same puzzle together on several phones (M3 start).
 // The server decides grabs, drops and snaps; this page predicts only its own
-// drag and rotation, and applies the server's events (ADR-003).
+// drag, and applies the server's events (ADR-003).
 
 import { io } from 'socket.io-client';
 import { VoiceClient } from './voice.js';
@@ -259,7 +259,7 @@ async function enterRoom(roomId) {
       },
     });
     input = new InputController(canvas, renderer, state, {
-      rotation: snap.config.rotation,
+      rotation: false, // no rotation in the product (PD-6 changed)
       localSnap: false,
       canGrab: (g) => !locks.has(g) || locks.get(g) === me,
       onDragStart: (g) => {
@@ -276,7 +276,6 @@ async function enterRoom(roomId) {
         if (grp) socket.emit('drop', { g, x: grp.x, y: grp.y });
         drag = null;
       },
-      onRotate: (g, _res, px, py) => socket.emit('rotate', { g, px, py }),
     });
     renderer.startView();
     $('fit').onclick = () => {

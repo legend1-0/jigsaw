@@ -97,7 +97,7 @@ export function createServer({
       imageW: TEST_IMAGE.w,
       imageH: TEST_IMAGE.h,
       target,
-      rotation: req.body?.rotation !== false,
+      rotation: false, // rotation removed from the product (PD-6 changed 2026-11-29)
     });
     res.json({ roomId: id, pieces: room.puzzle.count });
   });

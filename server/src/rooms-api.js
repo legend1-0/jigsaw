@@ -74,7 +74,7 @@ export function roomsApi({ storage, store, payments, live, publicUrl, allowTunne
     const seed = Number(body.seed);
     if (!Number.isInteger(seed) || seed < 0 || seed >= 2 ** 31) return { error: 'BAD_SEED' };
     return {
-      config: { seed, imageW: up.w, imageH: up.h, target, rotation: body.rotation !== false, imageUrl: up.url },
+      config: { seed, imageW: up.w, imageH: up.h, target, rotation: false, imageUrl: up.url },
     };
   }
 
