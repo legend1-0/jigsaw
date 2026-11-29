@@ -1,4 +1,4 @@
-# Jigsaw — Design system (PROPOSED, waiting for the user's confirmation)
+# Jigsaw — Design system (CONFIRMED by the user 2026-11-29)
 
 Method: garden-skills `web-design-engineer` (reviewed 2026-11-29: instruction-only, safe). Mode: **Redesign · Overhaul** of the light working theme.
 
@@ -88,3 +88,20 @@ Rules:
 
 - **Product name and logo:** "Jigsaw together" is a placeholder.
 - **The replay of the last 2 pieces:** motion design by the user.
+
+## Decisions after confirmation (2026-11-29)
+
+- **Creation is an experience, not a form:** four full-screen steps that flow into each other:
+  1. Pick a photo (hero).
+  2. Choose your challenge: game-style difficulty cards, Warm-up to Epic, each with level pips and its price.
+  3. Make your character.
+  4. Ready: summary, then pay.
+- **Characters:** the user wants Bitmoji-style faces. Bitmoji is Snapchat's and can't be used, so we build **our own character maker**:
+  - skin tone: 5, a full range
+  - hair: afro, low cut, locs, braids, headwrap
+  - a player-colour ring
+  - more parts later
+
+  The character appears in the presence bar, on held pieces, in moment toasts, on the finish screen and on the share card.
+- **The real app is built in React** (ADR-009). The canvas mockup is a design picture only.
+- **v0 mockup (design canvas):** https://claude.ai/artifact/WSg8Ghwk467CKmikmcy9mv (private to the user). Screens: Pick a photo, Choose your challenge, Make your character, Ready, Puzzle room, You did it, and the Character component.
